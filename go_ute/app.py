@@ -5,7 +5,9 @@ from pydantic import BaseModel, Field
 from .web import HTML
 from .workflow import detect_note
 from .queries import work_query, answer_work_query
-from .security import require_operator
+from .auth import require_operator, verify_origin, verify_password, new_session
+import os
+from fastapi import Response
 from . import db, router
 from .readiness import inspect_configuration, inspect_database
 
@@ -14,6 +16,9 @@ app = FastAPI(title="Gestión de Obras UTE", docs_url=None, redoc_url=None)
 class ChatMessage(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[dict[str,str]] = Field(default_factory=list)
+
+class Login(BaseModel):
+    password: str = Field(min_length=1, max_length=512)
 
 class Decision(BaseModel):
     proposal_id: str
@@ -45,8 +50,26 @@ def manifest():
 def serviceworker():
     return Response("self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));",media_type="application/javascript")
 
+@app.post("/api/login")
+def login(body: Login, response: Response, origin=Depends(verify_origin)):
+    hashed = os.getenv("GO_PASSWORD_HASH", "")
+    if not hashed or not verify_password(body.password, hashed):
+        raise HTTPException(401, "Credenciales incorrectas")
+    response.set_cookie("go_session", new_session(), max_age=8*3600, secure=True,
+                        httponly=True, samesite="strict", path="/")
+    return {"ok":True}
+
+@app.post("/api/logout")
+def logout(response: Response, origin=Depends(verify_origin)):
+    response.delete_cookie("go_session", path="/", secure=True, httponly=True, samesite="strict")
+    return {"ok":True}
+
+@app.get("/api/session")
+def session(authorized=Depends(require_operator)):
+    return {"ok":True}
+
 @app.post("/api/chat")
-def chat(body: ChatMessage, authorized=Depends(require_operator)):
+def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends(verify_origin)):
     budget=work_query(body.message)
     if budget:
         try:
@@ -68,7 +91,7 @@ def chat(body: ChatMessage, authorized=Depends(require_operator)):
         return {"reply":"El Router no está disponible. No se modificaron datos.","phase":"router_unavailable"}
 
 @app.post("/api/proposals/decision")
-def decision(body: Decision, authorized=Depends(require_operator)):
+def decision(body: Decision, authorized=Depends(require_operator), origin=Depends(verify_origin)):
     try:
         return {"reply":db.decide(body.proposal_id,body.confirm)}
     except ValueError:
