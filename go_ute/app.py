@@ -7,6 +7,7 @@ from .workflow import detect_note
 from .queries import work_query, answer_work_query
 from .security import require_operator
 from . import db, router
+from .readiness import inspect_configuration, inspect_database
 
 app = FastAPI(title="Gestión de Obras UTE", docs_url=None, redoc_url=None)
 
@@ -21,6 +22,16 @@ class Decision(BaseModel):
 @app.get("/health")
 def health():
     return {"ok":True,"service":"go-ute","mode":"prototype"}
+
+@app.get("/api/readiness")
+def readiness(authorized=Depends(require_operator)):
+    config=inspect_configuration()
+    try:
+        database=inspect_database()
+    except Exception:
+        database={"database_reachable":False,"tables_ready":False}
+    return {"ready": config["database_configured"] and config["router_configured"] and database["tables_ready"] and config["production_auth_ready"],
+            "configuration":config,"database":database}
 
 @app.get("/", response_class=HTMLResponse)
 def index():
