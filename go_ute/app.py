@@ -1,6 +1,7 @@
 """Servidor inicial de G.O. No exponerlo a Internet hasta implementar sesiones."""
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
+from pathlib import Path
 from pydantic import BaseModel, Field
 from .web import HTML
 from .workflow import detect_note
@@ -44,7 +45,11 @@ def index():
 
 @app.get("/manifest.webmanifest")
 def manifest():
-    return JSONResponse({"name":"Gestión de Obras UTE","short_name":"G.O. UTE","start_url":"/","display":"standalone","theme_color":"#142235","background_color":"#101923","icons":[]},media_type="application/manifest+json")
+    return JSONResponse({"name":"Gestión de Obras UTE","short_name":"G.O. UTE","start_url":"/","display":"standalone","theme_color":"#142235","background_color":"#101923","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]},media_type="application/manifest+json")
+
+@app.get("/icon.svg")
+def icon():
+    return Response((Path(__file__).parent / "icon.svg").read_text(encoding="utf-8"),media_type="image/svg+xml")
 
 @app.get("/sw.js")
 def serviceworker():
