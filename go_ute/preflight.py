@@ -15,8 +15,12 @@ def inspect_config(environ=None):
         failures.append("GO_ROUTER_URL inválida o insegura")
     if not env.get("GO_ROUTER_TOKEN"):
         failures.append("GO_ROUTER_TOKEN ausente")
-    if len(env.get("GO_APP_TOKEN", "")) < 32:
-        failures.append("GO_APP_TOKEN ausente o demasiado corto")
+    if len(env.get("GO_SESSION_SECRET", "")) < 48:
+        failures.append("GO_SESSION_SECRET ausente o demasiado corto")
+    if not env.get("GO_PASSWORD_HASH", "").startswith("pbkdf2_sha256:"):
+        failures.append("GO_PASSWORD_HASH ausente o inválido")
+    if not env.get("GO_PUBLIC_ORIGIN", "").startswith("https://"):
+        failures.append("GO_PUBLIC_ORIGIN requiere HTTPS")
     return failures
 
 def main():
@@ -25,7 +29,7 @@ def main():
         for error in failures:
             print("ERROR:", error)
         return 1
-    print("Configuración básica válida; pendiente verificación en vivo y autenticación definitiva.")
+    print("Configuración básica válida; pendiente verificación en vivo.")
     return 0
 
 if __name__ == "__main__":
