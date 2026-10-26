@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 from go_ute.app import app
-from go_ute.security import require_operator
+from go_ute.auth import require_operator, verify_origin
 
 client=TestClient(app)
 
@@ -17,6 +17,7 @@ def test_nunca_afirma_guardado(monkeypatch):
     from go_ute import db
     monkeypatch.setattr(db,"propose",lambda candidate:"test-uuid")
     app.dependency_overrides[require_operator]=lambda: True
+    app.dependency_overrides[verify_origin]=lambda: True
     try:
         data=client.post("/api/chat",json={"message":"Hoy excavaron en la obra 1184"}).json()
         assert data["phase"]=="pending"
