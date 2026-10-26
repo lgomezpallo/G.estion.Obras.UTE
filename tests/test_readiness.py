@@ -2,10 +2,12 @@ import os
 from fastapi.testclient import TestClient
 from go_ute.app import app
 from go_ute.readiness import inspect_configuration
-from go_ute.security import require_operator
+from go_ute.auth import require_operator
 
 def test_no_apto_para_publicar(monkeypatch):
-    monkeypatch.setenv("GO_APP_TOKEN", "a"*40)
+    monkeypatch.delenv("GO_SESSION_SECRET", raising=False)
+    monkeypatch.delenv("GO_PASSWORD_HASH", raising=False)
+    monkeypatch.delenv("GO_PUBLIC_ORIGIN", raising=False)
     monkeypatch.setenv("GO_ROUTER_TOKEN", "router-configurado")
     monkeypatch.setenv("GO_DATABASE_URL", "postgresql://localhost/go_ute")
     result=inspect_configuration()
