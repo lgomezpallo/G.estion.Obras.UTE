@@ -1,11 +1,11 @@
 from go_ute.preflight import inspect_config
 
 def test_preflight_missing():
-    assert len(inspect_config({})) == 4
+    assert len(inspect_config({})) == 6
 
 def test_preflight_rejects_remote_http():
     d={"GO_DATABASE_URL":"postgresql://a@localhost/go","GO_ROUTER_URL":"http://router.example:8010",
-        "GO_ROUTER_TOKEN":"x","GO_APP_TOKEN":"y"*40}
+        "GO_ROUTER_TOKEN":"x","GO_SESSION_SECRET":"y"*48,"GO_PASSWORD_HASH":"pbkdf2_sha256:600000:test:test","GO_PUBLIC_ORIGIN":"https://go.example"}
     assert any("insegura" in e for e in inspect_config(d))
 
 def test_preflight_accepts_loopback():
