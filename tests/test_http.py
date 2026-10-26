@@ -32,6 +32,7 @@ def test_nunca_inventa_historial(monkeypatch):
         def __exit__(self,*args): pass
     monkeypatch.setattr(db,"connection",lambda:BadConnection())
     app.dependency_overrides[require_operator]=lambda: True
+    app.dependency_overrides[verify_origin]=lambda: True
     try:
         data=client.post("/api/chat",json={"message":"Qué hicieron en la obra 1184?"}).json()
         assert data["phase"]=="database_unavailable"
