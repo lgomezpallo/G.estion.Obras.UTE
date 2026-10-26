@@ -30,3 +30,17 @@ PWA accesible por HTTPS desde Chrome, chat con contexto, registro consultable en
 
 ## Seguridad
 No subir Excel con datos laborales, imágenes, certificados, contraseñas, tokens, claves privadas, ni archivos .env al repositorio, aunque sea privado.
+## Avance del 26/10 — integración sin despliegue
+
+En `go_ute/` se incorporaron interfaz inicial, endpoints de conversación, cliente de Router, registro de propuestas, confirmación transaccional y consultas sobre PostgreSQL. Los cambios están versionados, **no validados contra servicios reales**.
+
+```bash
+python -m pip install -r requirements-chat.txt
+python -m pytest -q
+python -m go_ute.preflight
+python -m uvicorn go_ute.app:app --host 127.0.0.1 --port 8020
+```
+
+`preflight` sólo verifica variables de entorno. La comprobación real de tablas en modo lectura está en `go_ute.db_health.inspect_database()`.
+
+**No publicar aún:** la web usa una clave de sesión temporal y no tiene usuarios/sesiones definitivas; el manifiesto PWA todavía carece de íconos; no hay migración formal versionada, y GitHub Actions de este repositorio no tiene credenciales SSH Oracle comprobadas. No se ha entregado una URL pública.
