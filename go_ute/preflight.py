@@ -1,0 +1,32 @@
+"""Diagnóstico seguro de dependencias: no escribe datos ni invoca modelos."""
+import os
+import sys
+from urllib.parse import urlparse
+
+def inspect_config(environ=None):
+    env = os.environ if environ is None else environ
+    failures = []
+    database = env.get("GO_DATABASE_URL", "")
+    parsed = urlparse(database)
+    if parsed.scheme not in ("postgresql", "postgres") or not parsed.hostname:
+        failures.append("GO_DATABASE_URL inválida o ausente")
+    router = env.get("GO_ROUTER_URL", "")
+    if not (router.startswith("https://") or router.startswith("http://127.0.0.1:") or router.startswith("http://localhost:")):
+        failures.append("GO_ROUTER_URL inválida o insegura")
+    if not env.get("GO_ROUTER_TOKEN"):
+        failures.append("GO_ROUTER_TOKEN ausente")
+    if len(env.get("GO_APP_TOKEN", "")) < 32:
+        failures.append("GO_APP_TOKEN ausente o demasiado corto")
+    return failures
+
+def main():
+    failures = inspect_config()
+    if failures:
+        for error in failures:
+            print("ERROR:", error)
+        return 1
+    print("Configuración básica válida; pendiente verificación en vivo y autenticación definitiva.")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())
