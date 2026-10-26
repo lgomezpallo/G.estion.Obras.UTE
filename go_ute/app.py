@@ -1,15 +1,22 @@
 """Servidor inicial de G.O. No exponerlo a Internet hasta implementar sesiones."""
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Depends, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from .web import HTML
 from .workflow import detect_note
-from .queries import work_query
+from .queries import work_query, answer_work_query
+from .security import require_operator
+from . import db, router
 
 app = FastAPI(title="Gestión de Obras UTE", docs_url=None, redoc_url=None)
 
 class ChatMessage(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
+    history: list[dict[str,str]] = Field(default_factory=list)
+
+class Decision(BaseModel):
+    proposal_id: str
+    confirm: bool
 
 @app.get("/health")
 def health():
@@ -28,10 +35,32 @@ def serviceworker():
     return Response("self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));",media_type="application/javascript")
 
 @app.post("/api/chat")
-def chat(body: ChatMessage):
-    # Prototipo deliberadamente sin persistencia: no simular confirmaciones.
-    q=work_query(body.message)
-    if q: return {"reply":f"Identifiqué una consulta de la obra {q}, pero PostgreSQL todavía no está conectado. No puedo asegurar su historial.","phase":"database_pending"}
+def chat(body: ChatMessage, authorized=Depends(require_operator)):
+    budget=work_query(body.message)
+    if budget:
+        try:
+            with db.connection() as conn:
+                return {"reply":answer_work_query(conn,budget),"phase":"query"}
+        except Exception:
+            return {"reply":"No pude consultar PostgreSQL. No voy a inventar un historial.","phase":"database_unavailable"}
     candidate=detect_note(body.message)
-    if candidate: return {"reply":f"Detecté una posible novedad para la obra {candidate['presupuesto']} ({candidate['tipo']}, {candidate['estado']}, {candidate['fecha']}). Todavía no se guardó: falta activar confirmación y PostgreSQL.","phase":"pending"}
-    return {"reply":"La interfaz está funcionando, pero el Router aún no está conectado a este servicio. No voy a inventar información.","phase":"router_pending"}
+    if candidate:
+        try:
+            ref=db.propose(candidate)
+        except Exception:
+            return {"reply":"No pude guardar la propuesta. No hay cambios en los registros.","phase":"database_unavailable"}
+        return {"reply":f"Propongo registrar para obra {candidate['presupuesto']}: {candidate['tipo']} ({candidate['estado']}, {candidate['fecha']}). Identificador: {ref}. Todavía no hay cambios.","phase":"pending","proposal_id":ref}
+    history=[{"role":x.get("role"),"content":x.get("content")} for x in body.history[-12:] if x.get("role") in ("user","assistant") and isinstance(x.get("content"),str)]
+    try:
+        return {"reply":router.answer(history+[{"role":"user","content":body.message}]),"phase":"conversation"}
+    except router.RouterUnavailable:
+        return {"reply":"El Router no está disponible. No se modificaron datos.","phase":"router_unavailable"}
+
+@app.post("/api/proposals/decision")
+def decision(body: Decision, authorized=Depends(require_operator)):
+    try:
+        return {"reply":db.decide(body.proposal_id,body.confirm)}
+    except ValueError:
+        return {"reply":"Identificador inválido."}
+    except Exception:
+        return {"reply":"Falló PostgreSQL; verificá el estado antes de reintentar."}
