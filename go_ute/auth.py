@@ -33,27 +33,37 @@ def _secret() -> bytes:
         raise HTTPException(503, "Sesiones sin configurar")
     return secret.encode("utf-8")
 
-def new_session() -> str:
+def new_session(subject: str) -> str:
+    """Cookie autenticada ligada al Google sub; no aceptar sesiones anónimas."""
+    if not subject or len(subject) > 256:
+        raise HTTPException(401, "Identidad inválida")
     stamp = str(int(time.time()))
-    signature = hmac.new(_secret(), ("go-ute:v1:" + stamp).encode(), hashlib.sha256).digest()
-    return stamp + "." + _b64(signature)
+    payload = _b64(subject.encode("utf-8"))
+    signed = f"go-ute:v2:{stamp}:{payload}"
+    signature = hmac.new(_secret(), signed.encode("utf-8"), hashlib.sha256).digest()
+    return stamp + "." + payload + "." + _b64(signature)
 
 def require_operator(go_session: str | None = Cookie(default=None)):
     if not go_session:
-        raise HTTPException(401, "Iniciá sesión")
+        raise HTTPException(401, "Iniciá sesión con Google")
     try:
-        stamp, signature = go_session.split(".", 1)
+        stamp, payload, signature = go_session.split(".", 2)
         issued = int(stamp)
         now = int(time.time())
         if issued > now + 60 or now - issued > 8 * 3600:
             raise ValueError("sesión vencida")
-        expected = hmac.new(_secret(), ("go-ute:v1:" + stamp).encode(), hashlib.sha256).digest()
+        signed = f"go-ute:v2:{stamp}:{payload}"
+        expected = hmac.new(_secret(), signed.encode("utf-8"), hashlib.sha256).digest()
         supplied = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
         if not hmac.compare_digest(supplied, expected):
             raise ValueError("firma inválida")
-    except (ValueError, TypeError):
+        subject = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)).decode("utf-8")
+        allowed = {x.strip() for x in os.getenv("GO_ALLOWED_GOOGLE_SUBS", "").split(",") if x.strip()}
+        if not subject or subject not in allowed:
+            raise ValueError("cuenta no autorizada")
+    except (ValueError, TypeError, UnicodeDecodeError):
         raise HTTPException(401, "Sesión inválida o vencida")
-    return True
+    return subject
 
 def verify_origin(origin: str | None = Header(default=None)):
     expected = os.getenv("GO_PUBLIC_ORIGIN", "").rstrip("/")
