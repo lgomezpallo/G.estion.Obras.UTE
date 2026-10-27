@@ -6,7 +6,8 @@ from pydantic import BaseModel, Field
 from .web import HTML
 from .workflow import detect_note
 from .queries import work_query, answer_work_query
-from .auth import require_operator, verify_origin, verify_password, new_session
+from .auth import require_operator, verify_origin, new_session
+from .google_login import verify_google_identity
 import os
 from fastapi import Response
 from . import db, router
@@ -18,8 +19,8 @@ class ChatMessage(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[dict[str,str]] = Field(default_factory=list)
 
-class Login(BaseModel):
-    password: str = Field(min_length=1, max_length=512)
+class GoogleLogin(BaseModel):
+    credential: str = Field(min_length=20, max_length=10000)
 
 class Decision(BaseModel):
     proposal_id: str
@@ -55,13 +56,15 @@ def icon():
 def serviceworker():
     return Response("self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));",media_type="application/javascript")
 
-@app.post("/api/login")
-def login(body: Login, response: Response, origin=Depends(verify_origin)):
-    hashed = os.getenv("GO_PASSWORD_HASH", "")
-    if not hashed or not verify_password(body.password, hashed):
-        raise HTTPException(401, "Credenciales incorrectas")
-    response.set_cookie("go_session", new_session(), max_age=8*3600, secure=True,
-                        httponly=True, samesite="strict", path="/")
+@app.get("/api/auth/google-config")
+def google_config():
+    return {"client_id":os.getenv("GO_GOOGLE_CLIENT_ID","")}
+
+@app.post("/api/auth/google")
+def google_login(body: GoogleLogin, response: Response, origin=Depends(verify_origin)):
+    identity = verify_google_identity(body.credential)
+    response.set_cookie("go_session", new_session(identity["sub"]), max_age=8*3600,
+                        secure=True, httponly=True, samesite="strict", path="/")
     return {"ok":True}
 
 @app.post("/api/logout")
