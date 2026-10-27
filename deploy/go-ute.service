@@ -1,0 +1,24 @@
+[Unit]
+Description=Gestion de Obras UTE - servidor privado
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=go-ute
+Group=go-ute
+WorkingDirectory=/opt/go-ute
+EnvironmentFile=/etc/go-ute/app.env
+ExecStart=/opt/go-ute/.venv/bin/uvicorn go_ute.app:app --host 127.0.0.1 --port 8020 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/go-ute
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
