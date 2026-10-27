@@ -1,20 +1,22 @@
-import time
 import pytest
 from fastapi import HTTPException
-from go_ute.auth import make_password_hash, verify_password, new_session, require_operator
+from go_ute.auth import new_session, require_operator
 
-def test_hash_no_plaintext():
-    h=make_password_hash("una clave muy larga")
-    assert "una clave muy larga" not in h
-    assert verify_password("una clave muy larga",h)
-    assert not verify_password("incorrecta",h)
-
-def test_signed_cookie(monkeypatch):
+def test_signed_cookie_bound_to_google_subject(monkeypatch):
     monkeypatch.setenv("GO_SESSION_SECRET","s"*64)
-    cookie=new_session()
-    assert require_operator(cookie)
+    monkeypatch.setenv("GO_ALLOWED_GOOGLE_SUBS","google-sub-123")
+    cookie=new_session("google-sub-123")
+    assert require_operator(cookie)=="google-sub-123"
     with pytest.raises(HTTPException):
-        require_operator(cookie[:-1]+"A")
+        require_operator(cookie[:-1]+("A" if cookie[-1]!="A" else "B"))
+
+def test_revoked_account_cannot_reuse_session(monkeypatch):
+    monkeypatch.setenv("GO_SESSION_SECRET","s"*64)
+    monkeypatch.setenv("GO_ALLOWED_GOOGLE_SUBS","google-sub-123")
+    cookie=new_session("google-sub-123")
+    monkeypatch.setenv("GO_ALLOWED_GOOGLE_SUBS","")
+    with pytest.raises(HTTPException):
+        require_operator(cookie)
 
 def test_no_session():
     with pytest.raises(HTTPException):
