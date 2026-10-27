@@ -17,8 +17,10 @@ def inspect_config(environ=None):
         failures.append("GO_ROUTER_TOKEN ausente")
     if len(env.get("GO_SESSION_SECRET", "")) < 48:
         failures.append("GO_SESSION_SECRET ausente o demasiado corto")
-    if not env.get("GO_PASSWORD_HASH", "").startswith("pbkdf2_sha256:"):
-        failures.append("GO_PASSWORD_HASH ausente o inválido")
+    if not env.get("GO_GOOGLE_CLIENT_ID"):
+        failures.append("GO_GOOGLE_CLIENT_ID ausente")
+    if not env.get("GO_ALLOWED_GOOGLE_SUBS"):
+        failures.append("GO_ALLOWED_GOOGLE_SUBS ausente")
     if not env.get("GO_PUBLIC_ORIGIN", "").startswith("https://"):
         failures.append("GO_PUBLIC_ORIGIN requiere HTTPS")
     return failures
