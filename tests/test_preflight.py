@@ -10,5 +10,5 @@ def test_preflight_rejects_remote_http():
 
 def test_preflight_accepts_loopback():
     d={"GO_DATABASE_URL":"postgresql://a@localhost/go","GO_ROUTER_URL":"http://127.0.0.1:8010",
-        "GO_ROUTER_TOKEN":"x","GO_APP_TOKEN":"y"*40}
+        "GO_ROUTER_TOKEN":"x","GO_SESSION_SECRET":"y"*48,"GO_PASSWORD_HASH":"pbkdf2_sha256:600000:test:test","GO_PUBLIC_ORIGIN":"https://go.example"}
     assert inspect_config(d)==[]
