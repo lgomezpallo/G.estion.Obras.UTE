@@ -6,7 +6,7 @@ def inspect_configuration() -> dict:
     router_url = os.getenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
     router_token = bool(os.getenv("GO_ROUTER_TOKEN"))
     auth = len(os.getenv("GO_SESSION_SECRET", "")) >= 48 and os.getenv("GO_PUBLIC_ORIGIN", "").startswith("https://")
-    allowed_router = router_url.startswith(("http://127.0.0.1:", "http://localhost:", "https://"))
+    allowed_router = router_url.rstrip("/") in ("http://127.0.0.1:8010", "http://localhost:8010")
     return {"database_configured": db, "router_configured": router_token and allowed_router and os.getenv("GO_ROUTER_ENABLED") == "1",
             "session_auth_configured": auth, "production_auth_ready": auth}
 
