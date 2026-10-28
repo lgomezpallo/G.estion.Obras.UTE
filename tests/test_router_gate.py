@@ -85,3 +85,35 @@ def test_router_connection_error_fails_closed(monkeypatch):
     monkeypatch.setattr(router.httpx, "post", connection_refused)
     with pytest.raises(router.RouterUnavailable, match="router_unavailable"):
         router.answer([{"role": "user", "content": "Prueba"}])
+
+
+@pytest.mark.parametrize("unsafe_url", [
+    "https://example.org/router",
+    "http://127.0.0.1:9999",
+    "http://localhost:8010@untrusted.example",
+])
+def test_router_never_sends_bearer_outside_authorized_loopback(monkeypatch, unsafe_url):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
+    monkeypatch.setenv("GO_ROUTER_URL", unsafe_url)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("La credencial no debe salir por HTTP")
+    monkeypatch.setattr(router.httpx, "post", forbidden)
+    with pytest.raises(router.RouterUnavailable, match="router_not_configured"):
+        router.answer([{"role": "user", "content": "Prueba sin red"}])
+
+
+@pytest.mark.parametrize("payload", [
+    None, [], ["texto"], "texto", 42, {"ok": 1, "text": "No es booleano"},
+])
+def test_router_rejects_non_object_or_ambiguous_success_without_500(monkeypatch, payload):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    class Reply:
+        status_code = 200
+        def json(self):
+            return payload
+    monkeypatch.setattr(router.httpx, "post", lambda *args, **kwargs: Reply())
+    with pytest.raises(router.RouterUnavailable, match="router_invalid_response"):
+        router.answer([{"role": "user", "content": "Prueba simulada"}])

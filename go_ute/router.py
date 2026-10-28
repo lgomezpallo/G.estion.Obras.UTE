@@ -10,7 +10,8 @@ def answer(messages: list[dict]) -> str:
         raise RouterUnavailable("router_pending_validation")
     url=os.getenv("GO_ROUTER_URL","http://127.0.0.1:8010").rstrip("/")
     token=os.getenv("GO_ROUTER_TOKEN","")
-    if not token or not url.startswith(("http://127.0.0.1:","http://localhost:","https://")):
+    # Solo loopback: nunca enviar el bearer a destinos externos.
+    if not token or url not in ("http://127.0.0.1:8010", "http://localhost:8010"):
         raise RouterUnavailable("router_not_configured")
     try:
         response=httpx.post(url+"/route",headers={"Authorization":"Bearer "+token},json={
@@ -22,7 +23,7 @@ def answer(messages: list[dict]) -> str:
         if response.status_code != 200:
             raise RouterUnavailable("router_http_"+str(response.status_code))
         result=response.json()
-        if not result.get("ok") or not isinstance(result.get("text"),str) or not result["text"].strip():
+        if not isinstance(result, dict) or result.get("ok") is not True or not isinstance(result.get("text"), str) or not result["text"].strip():
             raise RouterUnavailable("router_invalid_response")
         return result["text"].strip()
     except (httpx.RequestError,ValueError) as exc:

@@ -27,3 +27,12 @@ def test_readiness_no_finge_bd(monkeypatch):
         assert response.json()["ready"] is False
     finally:
         module.app.dependency_overrides.clear()
+
+
+def test_readiness_does_not_approve_external_router(monkeypatch):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
+    monkeypatch.setenv("GO_ROUTER_URL", "https://untrusted.example")
+    assert inspect_configuration()["router_configured"] is False
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    assert inspect_configuration()["router_configured"] is True

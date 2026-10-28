@@ -38,3 +38,53 @@ def test_nunca_inventa_historial(monkeypatch):
         assert data["phase"]=="database_unavailable"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_chat_end_to_end_with_simulated_router_no_database_writes(monkeypatch):
+    from go_ute import db, router
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    monkeypatch.setattr(db, "propose", lambda *args: (_ for _ in ()).throw(AssertionError("No DB write")))
+    observed = {}
+    class Reply:
+        status_code = 200
+        def json(self):
+            return {"ok": True, "text": "Puedo consultar obras y proponer novedades."}
+    def simulated_route(url, **kwargs):
+        observed.update({"url": url, **kwargs})
+        return Reply()
+    monkeypatch.setattr(router.httpx, "post", simulated_route)
+    app.dependency_overrides[require_operator] = lambda: True
+    app.dependency_overrides[verify_origin] = lambda: True
+    try:
+        response = client.post("/api/chat", json={"message": "Hola, qué podés hacer?"})
+        assert response.status_code == 200
+        assert response.json()["phase"] == "conversation"
+        assert "consultar obras" in response.json()["reply"]
+        assert observed["url"] == "http://127.0.0.1:8010/route"
+        assert observed["json"]["task"] == "Hola, qué podés hacer?"
+        assert observed["json"]["required_capabilities"] == ["chat"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_chat_invalid_router_reply_is_safe_failure(monkeypatch):
+    from go_ute import router
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    class Reply:
+        status_code = 200
+        def json(self):
+            return ["not a valid Router envelope"]
+    monkeypatch.setattr(router.httpx, "post", lambda *args, **kwargs: Reply())
+    app.dependency_overrides[require_operator] = lambda: True
+    app.dependency_overrides[verify_origin] = lambda: True
+    try:
+        response = client.post("/api/chat", json={"message": "Hola"})
+        assert response.status_code == 200
+        assert response.json()["phase"] == "router_unavailable"
+        assert "No se modificaron datos" in response.json()["reply"]
+    finally:
+        app.dependency_overrides.clear()
