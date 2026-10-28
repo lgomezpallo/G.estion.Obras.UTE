@@ -15,38 +15,9 @@ _ACTIONS = [
 _UNCERTAIN = re.compile(r'\b(quiz[aá]s|tal vez|puede ser|creo que|no s[eé]|parece que)\b', re.I)
 
 _WORK_REGISTRATION = re.compile(
-    r'^\\s*registr(?:a|á|ar)\\s+(?:la\\s+)?obra\\s+'
-    r'(?:n(?:ro|[úu]mero|[°º])\\.?\\s*)?(\\d{3,6})\\s+'
-    r'(?:en|ubicada\\s+en)\\s+(.+?)\\s*
-    matches = set(_BUDGET.findall(text))
-    if len(matches) != 1 or _UNCERTAIN.search(text):
-        return None
-    categories = [name for pattern, name in _ACTIONS if re.search(pattern, text, re.I)]
-    if len(categories) != 1:
-        return None
-    lower = text.lower()
-    base = today or date.today()
-    if re.search(r'\b(pasado mañana)\b', lower):
-        when = base + timedelta(days=2)
-    elif re.search(r'\b(mañana)\b', lower):
-        when = base + timedelta(days=1)
-    elif re.search(r'\b(anteayer)\b', lower):
-        when = base - timedelta(days=2)
-    elif re.search(r'\b(ayer)\b', lower):
-        when = base - timedelta(days=1)
-    elif re.search(r'\b(hoy)\b', lower):
-        when = base
-    else:
-        return None
-    if re.search(r'\b(no se (?:hizo|realiz[oó])|cancelad[oa]|cancel[oó]|cancelaron)\b', lower):
-        status = 'cancelado'
-    elif re.search(r'\b(mañana|pasado mañana|previst[oa]s?|planea|deber[ií]a|pr[oó]xim[oa])\b', lower):
-        status = 'previsto'
-    else:
-        status = 'realizado'
-    return {'presupuesto':next(iter(matches)), 'tipo':categories[0], 'estado':status,
-            'fecha':when.isoformat(), 'descripcion':text.strip()}
-, re.I
+    r'^\s*registr(?:a|á|ar)\s+(?:la\s+)?obra\s+'
+    r'(?:n(?:ro|[úu]mero|[°º])\.?\s*)?(\d{3,6})\s+'
+    r'(?:en|ubicada\s+en)\s+(.+?)\s*$', re.I
 )
 
 def detect_work_registration(text: str, today: date | None = None) -> dict | None:
@@ -59,7 +30,7 @@ def detect_work_registration(text: str, today: date | None = None) -> dict | Non
     direccion = match.group(2).strip().rstrip(".").strip()
     if not (5 <= len(direccion) <= 160) or not re.search(r'[a-záéíóúüñ]', direccion, re.I):
         return None
-    if re.search(r'\\b(?:obra|presupuesto)\\s+\\d{3,6}\\b', direccion, re.I):
+    if re.search(r'\b(?:obra|presupuesto)\s+\d{3,6}\b', direccion, re.I):
         return None
     return {
         'presupuesto': match.group(1), 'tipo': 'alta_obra', 'estado': 'pendiente',
