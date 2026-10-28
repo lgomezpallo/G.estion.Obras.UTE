@@ -44,3 +44,22 @@ python -m uvicorn go_ute.app:app --host 127.0.0.1 --port 8020
 `preflight` sólo verifica variables de entorno. La comprobación real de tablas en modo lectura está en `go_ute.db_health.inspect_database()`.
 
 **No publicar aún:** la web usa una clave de sesión temporal y no tiene usuarios/sesiones definitivas; el manifiesto PWA todavía carece de íconos; no hay migración formal versionada, y GitHub Actions de este repositorio no tiene credenciales SSH Oracle comprobadas. No se ha entregado una URL pública.
+
+
+## Estado de entrega — 28/10/2026
+
+- **Código:** WebAuthn/passkeys implementado con verificación criptográfica, challenge de 5 minutos, protección contra reutilización, cookies HttpOnly/Secure y alta inicial de un solo uso. Se corrigió el error de variable indefinida que impedía completar el login.
+- **Pruebas CI:** [ejecución 40671769723](https://github.com/lgomezpallo/G.estion.Obras.UTE/actions/runs/40671769723) aprobada con **41 pruebas** (1 advertencia de dependencias). Las pruebas de WebAuthn usan dobles de prueba; no equivalen a una autenticación biométrica real desde Android.
+- **Router grande:** deshabilitado por defecto. Sólo se invoca cuando `GO_ROUTER_ENABLED=1` y se han validado previamente contrato, credenciales y política de gratuidad. Las pruebas de Router son simuladas.
+- **Despliegue:** el workflow administrativo de IAchat comprueba G.O. periódicamente, prueba el código y aplica la migración de autenticación. No cambia el servicio público mientras no haya una passkey registrada o un código inicial vigente creado desde Oracle. No se generan ni publican códigos en GitHub Actions.
+- **Pendiente para acceso real:** completar alta inicial por terminal privada de Oracle, verificar logs de despliegue y probar en Chrome/Android. No considerar publicada ni lista una PWA por aprobar CI.
+
+### Alta inicial segura (una sola vez)
+
+Primero, confirmar que el workflow aplicó `migrations/002_passkeys.sql` en Oracle. En una **terminal SSH interactiva y privada**, ejecutar:
+
+```bash
+sudo bash -c 'set -a; . /etc/go-ute/app.env; set +a; cd /home/ubuntu/Proyecto/Aplicaciones/GestionObrasUTE; /opt/go-ute/.venv/bin/python scripts/bootstrap_passkey.py'
+```
+
+El código se muestra **únicamente en esa terminal** y vence a las 24 horas. Nunca enviarlo por chat, email ni GitHub. Si el código se pierde, ejecutar el mismo comando agregando `--rotate` al script. Luego, el despliegue automático puede habilitar el registro desde el botón **Primer ingreso**. El servidor almacena sólo el hash del código y lo invalida al completar el registro. No usar este procedimiento para recuperar una passkey ya registrada; requiere un mecanismo administrativo separado.
