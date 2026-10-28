@@ -31,6 +31,7 @@ def test_router_mock_when_explicitly_enabled(monkeypatch):
     assert observed["follow_redirects"] is False
     assert observed["json"]["application_name"] == "go-ute"
     assert observed["json"]["required_capabilities"] == ["chat"]
+    assert observed["json"]["decompose"] is False
 
 
 @pytest.mark.parametrize("status", [401, 403, 404, 429, 500, 503])
