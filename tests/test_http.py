@@ -88,3 +88,19 @@ def test_chat_invalid_router_reply_is_safe_failure(monkeypatch):
         assert "No se modificaron datos" in response.json()["reply"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_chat_router_disabled_reports_gate_without_network(monkeypatch):
+    from go_ute import router
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "0")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "test-only-placeholder")
+    monkeypatch.setattr(router.httpx, "post", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("No network when disabled")))
+    app.dependency_overrides[require_operator] = lambda: True
+    app.dependency_overrides[verify_origin] = lambda: True
+    try:
+        response = client.post("/api/chat", json={"message": "Hola, qué podés hacer?"})
+        assert response.status_code == 200
+        assert response.json()["phase"] == "router_disabled"
+        assert "No se modificaron datos" in response.json()["reply"]
+    finally:
+        app.dependency_overrides.clear()
