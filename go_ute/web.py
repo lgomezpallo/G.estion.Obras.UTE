@@ -37,6 +37,7 @@ function bubble(text,who){const item=document.createElement("div");item.classNam
 async function decide(id,confirm,actions){actions.querySelectorAll("button").forEach(x=>x.disabled=true);try{
 const r=await fetch("/api/proposals/decision",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({proposal_id:id,confirm})});
 if(!r.ok)throw Error("HTTP "+r.status);const d=await r.json();bubble(d.reply||"Sin respuesta","assistant");
+if(d.phase==="database_unavailable"){status.textContent="PostgreSQL no disponible; podés reintentar esta propuesta";actions.querySelectorAll("button").forEach(x=>x.disabled=false);}
 }catch(e){bubble("No pude completar la decisión: "+e.message,"assistant");actions.querySelectorAll("button").forEach(x=>x.disabled=false);}}
 
 const sendForm=document.getElementById("send"),sendButton=sendForm.querySelector('button[type="submit"]');

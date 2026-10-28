@@ -122,4 +122,4 @@ def decision(body: Decision, authorized=Depends(require_operator), origin=Depend
     except ValueError:
         return {"reply":"Identificador inválido."}
     except Exception:
-        return {"reply":"Falló PostgreSQL; verificá el estado antes de reintentar."}
+        return {"reply":"Falló PostgreSQL; verificá el estado antes de reintentar.","phase":"database_unavailable"}
