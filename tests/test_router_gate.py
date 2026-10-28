@@ -28,3 +28,60 @@ def test_router_mock_when_explicitly_enabled(monkeypatch):
     assert observed["url"] == "http://127.0.0.1:8010/route"
     assert observed["json"]["application_name"] == "go-ute"
     assert observed["json"]["required_capabilities"] == ["chat"]
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 429, 500, 503])
+def test_router_rejects_non_200_without_fallback(monkeypatch, status):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    calls = []
+    class Reply:
+        status_code = status
+        def json(self):
+            raise AssertionError("No se debe interpretar un error como respuesta")
+    monkeypatch.setattr(router.httpx, "post", lambda *args, **kwargs: (calls.append(1), Reply())[1])
+    with pytest.raises(router.RouterUnavailable, match="router_http_" + str(status)):
+        router.answer([{"role": "user", "content": "Prueba sin cambios"}])
+    assert calls == [1]
+
+
+@pytest.mark.parametrize("payload", [
+    {"ok": False, "text": "Respuesta no autorizada"},
+    {"ok": True, "text": ""},
+    {"ok": True, "text": "   "},
+    {"ok": True, "text": None},
+    {"ok": True},
+])
+def test_router_rejects_invalid_response(monkeypatch, payload):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    class Reply:
+        status_code = 200
+        def json(self):
+            return payload
+    monkeypatch.setattr(router.httpx, "post", lambda *args, **kwargs: Reply())
+    with pytest.raises(router.RouterUnavailable, match="router_invalid_response"):
+        router.answer([{"role": "user", "content": "Prueba"}])
+
+
+def test_router_rejects_missing_token_without_network(monkeypatch):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.delenv("GO_ROUTER_TOKEN", raising=False)
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    monkeypatch.setattr(router.httpx, "post", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("No HTTP")))
+    with pytest.raises(router.RouterUnavailable, match="router_not_configured"):
+        router.answer([{"role": "user", "content": "Prueba"}])
+
+
+def test_router_connection_error_fails_closed(monkeypatch):
+    import httpx
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    def connection_refused(*args, **kwargs):
+        raise httpx.ConnectError("connection refused")
+    monkeypatch.setattr(router.httpx, "post", connection_refused)
+    with pytest.raises(router.RouterUnavailable, match="router_unavailable"):
+        router.answer([{"role": "user", "content": "Prueba"}])
