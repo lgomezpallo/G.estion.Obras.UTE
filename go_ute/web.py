@@ -6,7 +6,7 @@ HTML = """<!doctype html>
 if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js").catch(()=>{})}
 const messages=document.getElementById("messages"),status=document.getElementById("status");
 function decode64(v){const s=atob(v.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-v.length%4)%4));return Uint8Array.from(s,c=>c.charCodeAt(0));}
-function encode64(buffer){return btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");}
+function encode64(buffer){return btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");}
 function prepareOptions(x){x.challenge=decode64(x.challenge);if(x.user)x.user.id=decode64(x.user.id);if(x.excludeCredentials)x.excludeCredentials=x.excludeCredentials.map(c=>({...c,id:decode64(c.id)}));if(x.allowCredentials)x.allowCredentials=x.allowCredentials.map(c=>({...c,id:decode64(c.id)}));return x;}
 function credentialJSON(c){const r=c.response;const x={id:c.id,rawId:encode64(c.rawId),type:c.type,response:{clientDataJSON:encode64(r.clientDataJSON)}};if(r.attestationObject)x.response.attestationObject=encode64(r.attestationObject);if(r.authenticatorData)x.response.authenticatorData=encode64(r.authenticatorData);if(r.signature)x.response.signature=encode64(r.signature);if(r.userHandle)x.response.userHandle=encode64(r.userHandle);return x;}
 async function postAuth(path,data){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(data)});if(!r.ok)throw Error("Solicitud rechazada ("+r.status+")");return r.json();}
