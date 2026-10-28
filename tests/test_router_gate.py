@@ -1,4 +1,5 @@
 """El Router grande no debe recibir datos antes de validación explícita."""
+import os
 import pytest
 from go_ute import router
 
@@ -117,3 +118,48 @@ def test_router_rejects_non_object_or_ambiguous_success_without_500(monkeypatch,
     monkeypatch.setattr(router.httpx, "post", lambda *args, **kwargs: Reply())
     with pytest.raises(router.RouterUnavailable, match="router_invalid_response"):
         router.answer([{"role": "user", "content": "Prueba simulada"}])
+
+
+def test_probe_contract_uses_invalid_payload_even_when_chat_disabled(monkeypatch):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "0")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "test-private-bearer")
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    calls = []
+    class Reply:
+        def __init__(self, status_code):
+            self.status_code = status_code
+    class Client:
+        def __init__(self, **kwargs):
+            assert kwargs["follow_redirects"] is False
+            assert kwargs["trust_env"] is False
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def post(self, url, **kwargs):
+            calls.append((url, kwargs))
+            return Reply(422 if "Authorization" in kwargs.get("headers", {}) else 401)
+    monkeypatch.setattr(router.httpx, "Client", Client)
+    result = router.probe_contract()
+    assert result == {"status": "verified", "anonymous_http": 401, "authorized_http": 422}
+    assert len(calls) == 2
+    assert all(url == "http://127.0.0.1:8010/route" for url, _ in calls)
+    assert all(kwargs["json"] == {} for _, kwargs in calls)
+    assert "test-private-bearer" not in str(result)
+    assert os.environ["GO_ROUTER_ENABLED"] == "0"
+
+
+@pytest.mark.parametrize("url", ["https://example.org", "http://127.0.0.1:9999", "http://localhost:8010@evil.test"])
+def test_probe_never_sends_token_to_external_address(monkeypatch, url):
+    monkeypatch.setenv("GO_ROUTER_URL", url)
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "test-private-bearer")
+    monkeypatch.setattr(router.httpx, "Client", lambda **kwargs: (_ for _ in ()).throw(AssertionError("No HTTP")))
+    assert router.probe_contract() == {"status": "unsafe_target"}
+
+
+def test_probe_requires_token_and_does_not_enable_chat(monkeypatch):
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    monkeypatch.delenv("GO_ROUTER_TOKEN", raising=False)
+    monkeypatch.delenv("GO_ROUTER_ENABLED", raising=False)
+    monkeypatch.setattr(router.httpx, "Client", lambda **kwargs: (_ for _ in ()).throw(AssertionError("No HTTP")))
+    assert router.probe_contract() == {"status": "missing_token"}
