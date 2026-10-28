@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS go_auth_challenges (
 CREATE TABLE IF NOT EXISTS go_auth_bootstrap (
   id INTEGER PRIMARY KEY CHECK(id=1),
   secret_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
   used_at TIMESTAMPTZ
 );
 COMMIT;
