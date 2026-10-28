@@ -7,7 +7,7 @@ from .web import HTML
 from .workflow import detect_note
 from .queries import work_query, answer_work_query
 from .auth import require_operator, verify_origin, new_session
-from .google_login import verify_google_identity
+from . import passkeys
 import os
 from fastapi import Response
 from . import db, router
@@ -19,8 +19,14 @@ class ChatMessage(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[dict[str,str]] = Field(default_factory=list)
 
-class GoogleLogin(BaseModel):
-    credential: str = Field(min_length=20, max_length=10000)
+class PasskeyBootstrap(BaseModel):
+    code: str = Field(min_length=24, max_length=256)
+
+class PasskeyCredential(PasskeyBootstrap):
+    credential: dict
+
+class PasskeyLogin(BaseModel):
+    credential: dict
 
 class Decision(BaseModel):
     proposal_id: str
@@ -56,15 +62,26 @@ def icon():
 def serviceworker():
     return Response("self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));",media_type="application/javascript")
 
-@app.get("/api/auth/google-config")
-def google_config():
-    return {"client_id":os.getenv("GO_GOOGLE_CLIENT_ID","")}
+@app.post("/api/auth/passkey/register/options")
+def register_passkey_options(body: PasskeyBootstrap, origin=Depends(verify_origin)):
+    return passkeys.register_options(body.code)
 
-@app.post("/api/auth/google")
-def google_login(body: GoogleLogin, response: Response, origin=Depends(verify_origin)):
-    identity = verify_google_identity(body.credential)
-    response.set_cookie("go_session", new_session(identity["sub"]), max_age=8*3600,
-                        secure=True, httponly=True, samesite="strict", path="/")
+@app.post("/api/auth/passkey/register/finish")
+def register_passkey_finish(body: PasskeyCredential, response: Response, origin=Depends(verify_origin)):
+    passkeys.register_finish(body.code,body.credential)
+    response.set_cookie("go_session",new_session("owner"),max_age=8*3600,
+                        secure=True,httponly=True,samesite="strict",path="/")
+    return {"ok":True}
+
+@app.post("/api/auth/passkey/login/options")
+def passkey_login_options(origin=Depends(verify_origin)):
+    return passkeys.authentication_options()
+
+@app.post("/api/auth/passkey/login/finish")
+def passkey_login_finish(body: PasskeyLogin,response: Response,origin=Depends(verify_origin)):
+    passkeys.authentication_finish(body.credential)
+    response.set_cookie("go_session",new_session("owner"),max_age=8*3600,
+                        secure=True,httponly=True,samesite="strict",path="/")
     return {"ok":True}
 
 @app.post("/api/logout")
