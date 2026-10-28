@@ -104,3 +104,23 @@ def test_chat_router_disabled_reports_gate_without_network(monkeypatch):
         assert "No se modificaron datos" in response.json()["reply"]
     finally:
         app.dependency_overrides.clear()
+
+
+
+def test_decision_postgresql_failure_is_retryable_without_500(monkeypatch):
+    from go_ute import db
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("database unavailable")
+    monkeypatch.setattr(db, "decide", unavailable)
+    app.dependency_overrides[require_operator] = lambda: True
+    app.dependency_overrides[verify_origin] = lambda: True
+    try:
+        response = client.post("/api/proposals/decision", json={
+            "proposal_id": "00000000-0000-4000-8000-000000000001",
+            "confirm": True,
+        })
+        assert response.status_code == 200
+        assert response.json()["phase"] == "database_unavailable"
+        assert "PostgreSQL" in response.json()["reply"]
+    finally:
+        app.dependency_overrides.clear()
