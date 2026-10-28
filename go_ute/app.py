@@ -1,4 +1,7 @@
 """Servidor G.O. con sesiones WebAuthn y persistencia independiente."""
+import logging
+
+logger = logging.getLogger(__name__)
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pathlib import Path
@@ -111,8 +114,20 @@ def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends
     try:
         return {"reply":router.answer(history+[{"role":"user","content":body.message}]),"phase":"conversation"}
     except router.RouterUnavailable as exc:
-        if str(exc) == "router_pending_validation":
-            return {"reply":"El chat inteligente está deshabilitado hasta validar los modelos gratuitos del Router. No se modificaron datos.","phase":"router_disabled"}
+        reason = str(exc)
+        # Solo códigos internos: nunca registrar credenciales, prompts ni cuerpos HTTP.
+        safe_reason = reason if reason in (
+            "router_pending_validation", "router_not_configured",
+            "router_http_401", "router_http_403", "router_http_400",
+            "router_http_422", "router_invalid_response", "router_unavailable",
+        ) else "router_unavailable"
+        logger.warning("GO_ROUTER_FAILURE reason=%s", safe_reason)
+        if reason == "router_pending_validation":
+            return {"reply":"El chat inteligente sigue deshabilitado hasta validar los modelos gratuitos del Router. No se modificaron datos.","phase":"router_disabled"}
+        if reason in ("router_http_401", "router_http_403"):
+            return {"reply":"El Router rechazó la autenticación de G.O. No se modificaron datos.","phase":"router_unavailable"}
+        if reason in ("router_http_400", "router_http_422"):
+            return {"reply":"El Router rechazó el formato de la solicitud de G.O. No se modificaron datos.","phase":"router_unavailable"}
         return {"reply":"El Router no está disponible. No se modificaron datos.","phase":"router_unavailable"}
 
 @app.post("/api/proposals/decision")
