@@ -110,7 +110,9 @@ def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends
     history=[{"role":x.get("role"),"content":x.get("content")} for x in body.history[-12:] if x.get("role") in ("user","assistant") and isinstance(x.get("content"),str)]
     try:
         return {"reply":router.answer(history+[{"role":"user","content":body.message}]),"phase":"conversation"}
-    except router.RouterUnavailable:
+    except router.RouterUnavailable as exc:
+        if str(exc) == "router_pending_validation":
+            return {"reply":"El chat inteligente está deshabilitado hasta validar los modelos gratuitos del Router. No se modificaron datos.","phase":"router_disabled"}
         return {"reply":"El Router no está disponible. No se modificaron datos.","phase":"router_unavailable"}
 
 @app.post("/api/proposals/decision")
