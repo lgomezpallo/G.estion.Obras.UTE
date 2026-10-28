@@ -1,4 +1,4 @@
-"""Servidor inicial de G.O. No exponerlo a Internet hasta implementar sesiones."""
+"""Servidor G.O. con sesiones WebAuthn y persistencia independiente."""
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pathlib import Path
@@ -8,8 +8,6 @@ from .workflow import detect_note
 from .queries import work_query, answer_work_query
 from .auth import require_operator, verify_origin, new_session
 from . import passkeys
-import os
-from fastapi import Response
 from . import db, router
 from .readiness import inspect_configuration, inspect_database
 
@@ -43,7 +41,7 @@ def readiness(authorized=Depends(require_operator)):
         database=inspect_database()
     except Exception:
         database={"database_reachable":False,"tables_ready":False}
-    return {"ready": config["database_configured"] and config["router_configured"] and database["tables_ready"] and config["production_auth_ready"],
+    return {"ready": config["database_configured"] and config["router_configured"] and database["tables_ready"] and database.get("passkey_enrolled",False) and config["production_auth_ready"],
             "configuration":config,"database":database}
 
 @app.get("/", response_class=HTMLResponse)
