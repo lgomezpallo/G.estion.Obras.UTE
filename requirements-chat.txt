@@ -5,3 +5,4 @@ psycopg[binary]>=3.2,<4
 pytest>=8,<9
 google-auth>=2.30,<4
 requests>=2.31,<3
+webauthn>=2.2,<3
