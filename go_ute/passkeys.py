@@ -3,8 +3,8 @@ import base64
 import hashlib
 import os
 import secrets
-import time
 from fastapi import HTTPException
+from urllib.parse import urlsplit
 from webauthn import (
     generate_registration_options, verify_registration_response,
     generate_authentication_options, verify_authentication_response,
@@ -17,8 +17,10 @@ from webauthn.helpers.structs import (
 
 def _origin():
     origin=os.getenv("GO_PUBLIC_ORIGIN","")
-    if not origin.startswith("https://"):
-        raise HTTPException(503,"Falta configurar HTTPS de G.O.")
+    parsed=urlsplit(origin)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment or parsed.port not in (None,443)):
+        raise HTTPException(503,"GO_PUBLIC_ORIGIN debe ser un origen HTTPS válido")
     return origin.rstrip("/")
 
 def _rp():
@@ -120,7 +122,7 @@ def authentication_finish(credential):
             pending=conn.execute("SELECT challenge FROM go_auth_challenges WHERE id=%s AND kind='login' AND expires_at>now() FOR UPDATE",(challenge_id,)).fetchone()
             if not pending: raise ValueError("challenge vencido")
             result=verify_authentication_response(
-                credential=parsed,expected_challenge=pending[0],
+                credential=credential,expected_challenge=pending[0],
                 expected_rp_id=_rp(),expected_origin=_origin(),
                 credential_public_key=row[0],credential_current_sign_count=row[1],
                 require_user_verification=True,
