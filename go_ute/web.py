@@ -46,14 +46,15 @@ sendForm.addEventListener("submit",async e=>{
 e.preventDefault();if(sending)return;
 const box=document.getElementById("message"),value=box.value.trim();if(!value)return;
 sending=true;sendButton.disabled=true;
-bubble(value,"user");box.value="";
+const outgoing=bubble(value,"user");box.value="";
 try{const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({message:value,history})});
-if(!r.ok){status.textContent=r.status===401||r.status===503?"Iniciá sesión o revisá la configuración":"Error HTTP "+r.status;return;}
+if(!r.ok){outgoing.remove();box.value=value;status.textContent=r.status===401||r.status===503?"Iniciá sesión o revisá la configuración":"Error HTTP "+r.status;return;}
 const d=await r.json();bubble(d.reply||"Sin respuesta","assistant");
 if(!["router_disabled","router_unavailable","database_unavailable"].includes(d.phase)){history.push({role:"user",content:value},{role:"assistant",content:d.reply||""});if(history.length>24)history.splice(0,history.length-24);}
 if(d.phase==="pending"&&d.proposal_id){const actions=document.createElement("div");actions.className="actions";const yes=document.createElement("button");yes.textContent="Confirmar";yes.onclick=()=>decide(d.proposal_id,true,actions);const no=document.createElement("button");no.textContent="Descartar";no.className="secondary";no.onclick=()=>decide(d.proposal_id,false,actions);actions.append(yes,no);messages.appendChild(actions);}
 status.textContent=d.phase==="router_disabled"?"Chat inteligente pendiente de habilitación":d.phase==="router_unavailable"?"Router no disponible":d.phase==="database_unavailable"?"PostgreSQL no disponible":"Respuesta recibida";
-}catch(err){status.textContent="Error de conexión";}finally{sending=false;sendButton.disabled=false;messages.scrollTop=messages.scrollHeight;}
+}catch(err){outgoing.remove();box.value=value;status.textContent="Error de conexión";}finally{sending=false;sendButton.disabled=false;messages.scrollTop=messages.scrollHeight;}
 });
-fetch("/health").then(r=>{status.textContent=r.ok?"Servicio disponible":"Servicio no disponible"}).catch(()=>{status.textContent="Sin conexión"});
+// El estado de sesión y los resultados del chat son la fuente del estado visible.
+// No iniciar otro health asíncrono que pueda sobrescribir errores o "Acceso autorizado".
 </script></body></html>"""
