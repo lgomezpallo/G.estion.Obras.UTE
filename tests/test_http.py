@@ -169,3 +169,23 @@ def test_chat_router_contract_rejection_is_diagnosable(monkeypatch):
         assert "formato" in response.json()["reply"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_chat_work_registration_requires_explicit_confirmation(monkeypatch):
+    from go_ute import db, router
+    captured = []
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "0")
+    monkeypatch.setattr(db, "propose", lambda candidate: (captured.append(candidate), "draft-test-id")[1])
+    monkeypatch.setattr(router.httpx, "post", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("No Router request")))
+    app.dependency_overrides[require_operator] = lambda: True
+    app.dependency_overrides[verify_origin] = lambda: True
+    try:
+        response = client.post("/api/chat", json={"message": "Registrá la obra 1190 en Alsina 354"})
+        assert response.status_code == 200
+        assert response.json()["phase"] == "pending"
+        assert response.json()["proposal_id"] == "draft-test-id"
+        assert "todavía no fue registrada" in response.json()["reply"]
+        assert captured[0]["tipo"] == "alta_obra"
+        assert captured[0]["descripcion"] == "Alsina 354"
+    finally:
+        app.dependency_overrides.clear()

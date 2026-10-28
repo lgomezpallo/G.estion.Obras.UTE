@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pathlib import Path
 from pydantic import BaseModel, Field
 from .web import HTML
-from .workflow import detect_note
+from .workflow import detect_note, detect_work_registration
 from .queries import work_query, answer_work_query
 from .auth import require_operator, verify_origin, new_session
 from . import passkeys
@@ -103,13 +103,21 @@ def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends
                 return {"reply":answer_work_query(conn,budget),"phase":"query"}
         except Exception:
             return {"reply":"No pude consultar PostgreSQL. No voy a inventar un historial.","phase":"database_unavailable"}
-    candidate=detect_note(body.message)
+    candidate=detect_work_registration(body.message) or detect_note(body.message)
     if candidate:
         try:
             ref=db.propose(candidate)
         except Exception:
             return {"reply":"No pude guardar la propuesta. No hay cambios en los registros.","phase":"database_unavailable"}
-        return {"reply":f"Propongo registrar para obra {candidate['presupuesto']}: {candidate['tipo']} ({candidate['estado']}, {candidate['fecha']}). Identificador: {ref}. Todavía no hay cambios.","phase":"pending","proposal_id":ref}
+        if candidate["tipo"] == "alta_obra":
+            reply = (f"Propongo dar de alta la obra {candidate['presupuesto']} "
+                     f"en {candidate['descripcion']}. Confirmá o descartá. "
+                     "La obra todavía no fue registrada.")
+        else:
+            reply = (f"Propongo registrar para obra {candidate['presupuesto']}: "
+                     f"{candidate['tipo']} ({candidate['estado']}, {candidate['fecha']}). "
+                     f"Identificador: {ref}. Todavía no hay cambios.")
+        return {"reply":reply,"phase":"pending","proposal_id":ref}
     history=[{"role":x.get("role"),"content":x.get("content")} for x in body.history[-12:] if x.get("role") in ("user","assistant") and isinstance(x.get("content"),str)]
     try:
         return {"reply":router.answer(history+[{"role":"user","content":body.message}]),"phase":"conversation"}

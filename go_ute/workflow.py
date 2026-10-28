@@ -14,6 +14,29 @@ _ACTIONS = [
 ]
 _UNCERTAIN = re.compile(r'\b(quiz[aá]s|tal vez|puede ser|creo que|no s[eé]|parece que)\b', re.I)
 
+_WORK_REGISTRATION = re.compile(
+    r'^\s*registr(?:a|á|ar)\s+(?:la\s+)?obra\s+'
+    r'(?:n(?:ro|[úu]mero|[°º])\.?\s*)?(\d{3,6})\s+'
+    r'(?:en|ubicada\s+en)\s+(.+?)\s*$', re.I
+)
+
+def detect_work_registration(text: str, today: date | None = None) -> dict | None:
+    """Alta explícita de una única obra, siempre sujeta a confirmación posterior."""
+    if _UNCERTAIN.search(text):
+        return None
+    match = _WORK_REGISTRATION.fullmatch(text)
+    if not match:
+        return None
+    direccion = match.group(2).strip().rstrip(".").strip()
+    if not (5 <= len(direccion) <= 160) or not re.search(r'[a-záéíóúüñ]', direccion, re.I):
+        return None
+    if re.search(r'\b(?:obra|presupuesto)\s+\d{3,6}\b', direccion, re.I):
+        return None
+    return {
+        'presupuesto': match.group(1), 'tipo': 'alta_obra', 'estado': 'pendiente',
+        'fecha': (today or date.today()).isoformat(), 'descripcion': direccion,
+    }
+
 def detect_note(text: str, today: date | None = None) -> dict | None:
     matches = set(_BUDGET.findall(text))
     if len(matches) != 1 or _UNCERTAIN.search(text):

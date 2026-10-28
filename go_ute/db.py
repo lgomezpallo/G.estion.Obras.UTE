@@ -60,6 +60,16 @@ def decide(ref:str,approve:bool)->str:
         if not approve:
             conn.execute("UPDATE propuestas SET situacion='descartada' WHERE id=%s",(ref,))
             return "Propuesta descartada, sin modificar obras."
+        if tipo=="alta_obra":
+            created=conn.execute(
+                "INSERT INTO obras (presupuesto,direccion) VALUES (%s,%s) "
+                "ON CONFLICT (presupuesto) DO NOTHING RETURNING id",
+                (presupuesto,descripcion)).fetchone()
+            if not created:
+                conn.execute("UPDATE propuestas SET situacion='descartada' WHERE id=%s",(ref,))
+                return f"La obra {presupuesto} ya estaba registrada. No se duplicó."
+            conn.execute("UPDATE propuestas SET situacion='confirmada' WHERE id=%s",(ref,))
+            return f"Obra {presupuesto} registrada en {descripcion}. Todavía no tiene movimientos confirmados."
         obra=conn.execute("SELECT id FROM obras WHERE presupuesto=%s",(presupuesto,)).fetchone()
         if not obra: return "La obra no existe todavía. Primero debe registrarse y confirmarse su identidad."
         conn.execute("INSERT INTO movimientos (obra_id,propuesta_id,fecha,tipo,estado,descripcion) VALUES (%s,%s,%s,%s,%s,%s)",
