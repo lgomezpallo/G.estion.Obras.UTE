@@ -1,4 +1,4 @@
-"""Sesión independiente de G.O.; contraseña PBKDF2 y cookie firmada, sin token en JS."""
+"""Sesiones independientes de G.O. emitidas sólo tras WebAuthn verificado."""
 import base64
 import hashlib
 import hmac
@@ -34,33 +34,32 @@ def _secret() -> bytes:
     return secret.encode("utf-8")
 
 def new_session(subject: str) -> str:
-    """Cookie autenticada ligada al Google sub; no aceptar sesiones anónimas."""
+    """Cookie autenticada ligada a la identidad validada con WebAuthn."""
     if not subject or len(subject) > 256:
         raise HTTPException(401, "Identidad inválida")
     stamp = str(int(time.time()))
     payload = _b64(subject.encode("utf-8"))
-    signed = f"go-ute:v2:{stamp}:{payload}"
+    signed = f"go-ute:v3:{stamp}:{payload}"
     signature = hmac.new(_secret(), signed.encode("utf-8"), hashlib.sha256).digest()
     return stamp + "." + payload + "." + _b64(signature)
 
 def require_operator(go_session: str | None = Cookie(default=None)):
     if not go_session:
-        raise HTTPException(401, "Iniciá sesión con Google")
+        raise HTTPException(401, "Iniciá sesión con tu passkey")
     try:
         stamp, payload, signature = go_session.split(".", 2)
         issued = int(stamp)
         now = int(time.time())
         if issued > now + 60 or now - issued > 8 * 3600:
             raise ValueError("sesión vencida")
-        signed = f"go-ute:v2:{stamp}:{payload}"
+        signed = f"go-ute:v3:{stamp}:{payload}"
         expected = hmac.new(_secret(), signed.encode("utf-8"), hashlib.sha256).digest()
         supplied = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
         if not hmac.compare_digest(supplied, expected):
             raise ValueError("firma inválida")
         subject = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)).decode("utf-8")
-        allowed = {x.strip() for x in os.getenv("GO_ALLOWED_GOOGLE_SUBS", "").split(",") if x.strip()}
-        if not subject or subject not in allowed:
-            raise ValueError("cuenta no autorizada")
+        if subject != "owner":
+            raise ValueError("identidad no autorizada")
     except (ValueError, TypeError, UnicodeDecodeError):
         raise HTTPException(401, "Sesión inválida o vencida")
     return subject
