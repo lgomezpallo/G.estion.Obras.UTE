@@ -6,6 +6,8 @@ class RouterUnavailable(Exception):
     pass
 
 def answer(messages: list[dict]) -> str:
+    if os.getenv("GO_ROUTER_ENABLED") != "1":
+        raise RouterUnavailable("router_pending_validation")
     url=os.getenv("GO_ROUTER_URL","http://127.0.0.1:8010").rstrip("/")
     token=os.getenv("GO_ROUTER_TOKEN","")
     if not token or not url.startswith(("http://127.0.0.1:","http://localhost:","https://")):
