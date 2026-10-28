@@ -27,6 +27,8 @@ def test_router_mock_when_explicitly_enabled(monkeypatch):
     monkeypatch.setattr(router.httpx, "post", fake_post)
     assert router.answer([{"role": "user", "content": "Estado de obra"}]) == "Respuesta simulada"
     assert observed["url"] == "http://127.0.0.1:8010/route"
+    assert observed["trust_env"] is False
+    assert observed["follow_redirects"] is False
     assert observed["json"]["application_name"] == "go-ute"
     assert observed["json"]["required_capabilities"] == ["chat"]
 
