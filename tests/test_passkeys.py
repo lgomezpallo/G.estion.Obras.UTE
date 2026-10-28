@@ -116,3 +116,30 @@ def test_login_rejects_expired_or_replayed_challenge(monkeypatch):
         passkeys.authentication_finish(credential)
     assert exc.value.status_code == 401
     assert not any("UPDATE go_auth_credentials" in sql for sql, _ in conn.operations)
+
+
+def test_registration_options_use_real_webauthn_library(monkeypatch):
+    """Contrato py-webauthn real: desafío, dominio y verificación obligatoria."""
+    class RegisterConn:
+        def __init__(self):
+            self.operations = []
+        def execute(self, sql, params=None):
+            self.operations.append((sql, params))
+            return self
+        def __iter__(self):
+            return iter([])
+    conn = RegisterConn()
+
+    @contextmanager
+    def fake_db():
+        yield conn
+
+    monkeypatch.setattr(passkeys, "_db", fake_db)
+    monkeypatch.setattr(passkeys, "bootstrap_allowed", lambda _conn, _code: True)
+    monkeypatch.setenv("GO_PUBLIC_ORIGIN", "https://go.example")
+    opts = passkeys.register_options("temporary-code-for-test-only-123456789")
+    assert opts["rp"]["id"] == "go.example"
+    assert opts["authenticatorSelection"]["userVerification"] == "required"
+    assert opts["authenticatorSelection"]["residentKey"] == "required"
+    assert len(passkeys._bytes(opts["challenge"])) == 32
+    assert any("INSERT INTO go_auth_challenges" in sql for sql, _ in conn.operations)
