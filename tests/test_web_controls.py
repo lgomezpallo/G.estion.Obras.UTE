@@ -12,3 +12,8 @@ def test_login_google():
 def test_historial_conversacional():
     assert 'history' in HTML
     assert 'role:"assistant"' in HTML
+
+
+def test_router_errors_not_saved_as_conversation_history():
+    assert '["router_disabled","router_unavailable","database_unavailable"].includes(d.phase)' in HTML
+    assert 'Chat inteligente pendiente de habilitación' in HTML
