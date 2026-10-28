@@ -2,7 +2,7 @@
 HTML = """<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#142235"><link rel="manifest" href="/manifest.webmanifest"><title>Gestión de Obras UTE</title><style>
 *{box-sizing:border-box}body{margin:0;background:#101923;color:#edf3fa;font:16px system-ui}.app{max-width:800px;margin:auto;height:100dvh;display:flex;flex-direction:column}header{padding:16px;border-bottom:1px solid #38465a;font-weight:700}main{flex:1;overflow:auto;padding:16px}.bubble{margin:12px 0;padding:12px;border-radius:12px;white-space:pre-wrap;background:#26354b}.mine{background:#29486e;margin-left:20%}form{display:flex;gap:8px;padding:12px;border-top:1px solid #38465a}textarea{flex:1;resize:vertical;min-height:48px;border:1px solid #4b5b70;border-radius:12px;background:#202d3e;color:white;padding:12px}button{background:#78a9fa;border:0;border-radius:12px;padding:12px 18px;font-weight:700} .actions{display:flex;gap:8px;margin:8px 0}.actions button{flex:1}.secondary{background:#475569;color:white}.auth{padding:10px 14px;border-bottom:1px solid #38465a}.auth input{width:70%;padding:9px;background:#202d3e;border:1px solid #4b5b70;color:white;border-radius:8px}small{display:block;color:#a9b5c7;padding:0 16px 9px}
-</style></head><body><div class="app"><header>Gestión de Obras UTE</header><div class="auth"><button type="button" id="passkeyLogin">Ingresar con huella</button><div id="passkeySetup" hidden><input type="text" id="activationCode" autocomplete="off" placeholder="Código de activación inicial"><button type="button" id="passkeyRegister">Registrar este teléfono</button></div><button type="button" class="secondary" id="setupToggle">Primer ingreso</button><small id="loginHint">Android puede pedir huella, PIN o patrón.</small></div><main id="messages" aria-live="polite"><div class="bubble">Chat de prueba. Todavía no se registran movimientos definitivos.</div></main><form id="send"><textarea id="message" required placeholder="Contame una novedad o consultá una obra"></textarea><button>Enviar</button></form><small id="status">Verificando servicio…</small></div><script>
+</style></head><body><div class="app"><header>Gestión de Obras UTE</header><div class="auth"><button type="button" id="passkeyLogin">Ingresar con huella</button><div id="passkeySetup" hidden><input type="text" id="activationCode" autocomplete="off" placeholder="Código de activación inicial"><button type="button" id="passkeyRegister">Registrar este teléfono</button></div><button type="button" class="secondary" id="setupToggle">Primer ingreso</button><small id="loginHint">Android puede pedir huella, PIN o patrón.</small></div><main id="messages" aria-live="polite"><div class="bubble">Consultá obras o proponé novedades. Los movimientos se guardan únicamente después de tu confirmación.</div></main><form id="send"><textarea id="message" required placeholder="Contame una novedad o consultá una obra"></textarea><button type="submit">Enviar</button></form><small id="status">Verificando servicio…</small></div><script>
 if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js").catch(()=>{})}
 const messages=document.getElementById("messages"),status=document.getElementById("status");
 function decode64(v){const s=atob(v.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-v.length%4)%4));return Uint8Array.from(s,c=>c.charCodeAt(0));}
@@ -39,8 +39,12 @@ const r=await fetch("/api/proposals/decision",{method:"POST",headers:{"Content-T
 if(!r.ok)throw Error("HTTP "+r.status);const d=await r.json();bubble(d.reply||"Sin respuesta","assistant");
 }catch(e){bubble("No pude completar la decisión: "+e.message,"assistant");actions.querySelectorAll("button").forEach(x=>x.disabled=false);}}
 
-document.getElementById("send").addEventListener("submit",async e=>{
-e.preventDefault();const box=document.getElementById("message"),value=box.value.trim();if(!value)return;
+const sendForm=document.getElementById("send"),sendButton=sendForm.querySelector('button[type="submit"]');
+let sending=false;
+sendForm.addEventListener("submit",async e=>{
+e.preventDefault();if(sending)return;
+const box=document.getElementById("message"),value=box.value.trim();if(!value)return;
+sending=true;sendButton.disabled=true;
 bubble(value,"user");box.value="";
 try{const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({message:value,history})});
 if(!r.ok){status.textContent=r.status===401||r.status===503?"Iniciá sesión o revisá la configuración":"Error HTTP "+r.status;return;}
@@ -48,7 +52,7 @@ const d=await r.json();bubble(d.reply||"Sin respuesta","assistant");
 if(!["router_disabled","router_unavailable","database_unavailable"].includes(d.phase)){history.push({role:"user",content:value},{role:"assistant",content:d.reply||""});if(history.length>24)history.splice(0,history.length-24);}
 if(d.phase==="pending"&&d.proposal_id){const actions=document.createElement("div");actions.className="actions";const yes=document.createElement("button");yes.textContent="Confirmar";yes.onclick=()=>decide(d.proposal_id,true,actions);const no=document.createElement("button");no.textContent="Descartar";no.className="secondary";no.onclick=()=>decide(d.proposal_id,false,actions);actions.append(yes,no);messages.appendChild(actions);}
 status.textContent=d.phase==="router_disabled"?"Chat inteligente pendiente de habilitación":d.phase==="router_unavailable"?"Router no disponible":d.phase==="database_unavailable"?"PostgreSQL no disponible":"Respuesta recibida";
-}catch(err){status.textContent="Error de conexión";}messages.scrollTop=messages.scrollHeight;
+}catch(err){status.textContent="Error de conexión";}finally{sending=false;sendButton.disabled=false;messages.scrollTop=messages.scrollHeight;}
 });
 fetch("/health").then(r=>{status.textContent=r.ok?"Servicio disponible":"Servicio no disponible"}).catch(()=>{status.textContent="Sin conexión"});
 </script></body></html>"""
