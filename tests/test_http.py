@@ -65,6 +65,7 @@ def test_chat_end_to_end_with_simulated_router_no_database_writes(monkeypatch):
         assert observed["url"] == "http://127.0.0.1:8010/route"
         assert observed["json"]["task"] == "Hola, qué podés hacer?"
         assert observed["json"]["required_capabilities"] == ["chat"]
+        assert observed["json"]["decompose"] is False
     finally:
         app.dependency_overrides.clear()
 
@@ -122,5 +123,49 @@ def test_decision_postgresql_failure_is_retryable_without_500(monkeypatch):
         assert response.status_code == 200
         assert response.json()["phase"] == "database_unavailable"
         assert "PostgreSQL" in response.json()["reply"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+
+def test_chat_router_auth_rejection_is_diagnosable_without_leaking_token(monkeypatch, caplog):
+    from go_ute import router
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "test-secret-must-never-be-logged")
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    class Reply:
+        status_code = 401
+        def json(self):
+            raise AssertionError("Do not parse unauthorized response")
+    monkeypatch.setattr(router.httpx, "post", lambda *args, **kwargs: Reply())
+    app.dependency_overrides[require_operator] = lambda: True
+    app.dependency_overrides[verify_origin] = lambda: True
+    try:
+        with caplog.at_level("WARNING"):
+            response = client.post("/api/chat", json={"message": "Hola"})
+        assert response.status_code == 200
+        assert response.json()["phase"] == "router_unavailable"
+        assert "autenticación" in response.json()["reply"]
+        assert "GO_ROUTER_FAILURE reason=router_http_401" in caplog.text
+        assert "test-secret-must-never-be-logged" not in caplog.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_chat_router_contract_rejection_is_diagnosable(monkeypatch):
+    from go_ute import router
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
+    monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
+    class Reply:
+        status_code = 422
+    monkeypatch.setattr(router.httpx, "post", lambda *args, **kwargs: Reply())
+    app.dependency_overrides[require_operator] = lambda: True
+    app.dependency_overrides[verify_origin] = lambda: True
+    try:
+        response = client.post("/api/chat", json={"message": "Hola"})
+        assert response.status_code == 200
+        assert response.json()["phase"] == "router_unavailable"
+        assert "formato" in response.json()["reply"]
     finally:
         app.dependency_overrides.clear()
