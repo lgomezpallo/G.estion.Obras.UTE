@@ -67,14 +67,11 @@ def register_options(code):
         return json.loads(options_to_json(opts))
 
 def register_finish(code,credential):
-    from webauthn.helpers.structs import RegistrationCredential
-    from pydantic import TypeAdapter
     # El servidor valida challenge y dominio, nunca confía en el navegador.
     with _db() as conn:
         if not bootstrap_allowed(conn,code):
             raise HTTPException(403,"Código de activación no válido")
         try:
-            parsed=TypeAdapter(RegistrationCredential).validate_python(credential)
             client_data=_bytes(credential["response"]["clientDataJSON"])
             import json
             challenge=_bytes(json.loads(client_data)["challenge"])
@@ -82,7 +79,7 @@ def register_finish(code,credential):
             row=conn.execute("SELECT challenge FROM go_auth_challenges WHERE id=%s AND kind='register' AND expires_at>now() FOR UPDATE",(challenge_id,)).fetchone()
             if not row: raise ValueError("challenge vencido")
             result=verify_registration_response(
-                credential=parsed,expected_challenge=row[0],
+                credential=credential,expected_challenge=row[0],
                 expected_rp_id=_rp(),expected_origin=_origin(),
                 require_user_verification=True,
             )
@@ -112,12 +109,9 @@ def authentication_options():
         return json.loads(options_to_json(opts))
 
 def authentication_finish(credential):
-    from webauthn.helpers.structs import AuthenticationCredential
-    from pydantic import TypeAdapter
     import json
     with _db() as conn:
         try:
-            parsed=TypeAdapter(AuthenticationCredential).validate_python(credential)
             raw_id=_bytes(credential["rawId"])
             row=conn.execute("SELECT public_key,sign_count FROM go_auth_credentials WHERE credential_id=%s FOR UPDATE",(raw_id,)).fetchone()
             if not row: raise ValueError("credencial desconocida")
