@@ -39,7 +39,7 @@ def bootstrap_allowed(conn,code):
     if not isinstance(code,str) or len(code)<24:
         return False
     hashed=hashlib.sha256(code.encode()).hexdigest()
-    row=conn.execute("SELECT secret_hash FROM go_auth_bootstrap WHERE id=1 AND used_at IS NULL FOR UPDATE").fetchone()
+    row=conn.execute("SELECT secret_hash FROM go_auth_bootstrap WHERE id=1 AND used_at IS NULL AND expires_at>now() FOR UPDATE").fetchone()
     return bool(row and secrets.compare_digest(row[0],hashed))
 
 def register_options(code):
