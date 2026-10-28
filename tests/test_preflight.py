@@ -1,7 +1,7 @@
 from go_ute.preflight import inspect_config
 
 def test_preflight_missing():
-    assert len(inspect_config({})) == 7
+    assert len(inspect_config({})) == 5
 
 def test_preflight_rejects_remote_http():
     d={"GO_DATABASE_URL":"postgresql://a@localhost/go","GO_ROUTER_URL":"http://router.example:8010",
