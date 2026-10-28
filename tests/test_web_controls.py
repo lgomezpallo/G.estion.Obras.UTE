@@ -30,3 +30,9 @@ def test_chat_prevents_concurrent_submits_and_restores_button():
 def test_welcome_explains_confirm_before_persisting():
     assert 'Los movimientos se guardan únicamente después de tu confirmación.' in HTML
     assert 'Todavía no se registran movimientos definitivos.' not in HTML
+
+
+
+def test_postgresql_failure_keeps_proposal_confirmation_retryable():
+    assert 'if(d.phase==="database_unavailable")' in HTML
+    assert 'actions.querySelectorAll("button").forEach(x=>x.disabled=false);' in HTML
