@@ -17,3 +17,16 @@ def test_historial_conversacional():
 def test_router_errors_not_saved_as_conversation_history():
     assert '["router_disabled","router_unavailable","database_unavailable"].includes(d.phase)' in HTML
     assert 'Chat inteligente pendiente de habilitación' in HTML
+
+
+def test_chat_prevents_concurrent_submits_and_restores_button():
+    # Un envío lento no puede disparar un segundo POST ni duplicar propuestas.
+    assert 'if(sending)return;' in HTML
+    assert 'sending=true;sendButton.disabled=true;' in HTML
+    assert 'finally{sending=false;sendButton.disabled=false;' in HTML
+    assert '<button type="submit">Enviar</button>' in HTML
+
+
+def test_welcome_explains_confirm_before_persisting():
+    assert 'Los movimientos se guardan únicamente después de tu confirmación.' in HTML
+    assert 'Todavía no se registran movimientos definitivos.' not in HTML
