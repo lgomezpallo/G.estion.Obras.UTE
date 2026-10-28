@@ -36,3 +36,17 @@ def test_welcome_explains_confirm_before_persisting():
 def test_postgresql_failure_keeps_proposal_confirmation_retryable():
     assert 'if(d.phase==="database_unavailable")' in HTML
     assert 'actions.querySelectorAll("button").forEach(x=>x.disabled=false);' in HTML
+
+
+def test_failed_chat_submission_restores_message_without_duplicate_bubble():
+    # Ante un HTTP fallido o corte de red, el texto debe seguir editable.
+    assert 'const outgoing=bubble(value,"user");box.value="";' in HTML
+    assert HTML.count('outgoing.remove();box.value=value;') == 2
+    assert 'finally{sending=false;sendButton.disabled=false;' in HTML
+
+
+def test_async_health_does_not_overwrite_login_or_chat_status():
+    # /api/session es la fuente del estado de login; no lanzar otro fetch
+    # que pueda completar después de un error de chat y ocultarlo.
+    assert 'fetch("/api/session"' in HTML
+    assert 'fetch("/health").then' not in HTML
