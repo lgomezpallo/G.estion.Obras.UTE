@@ -1,5 +1,6 @@
 """Sesiones independientes de G.O. emitidas sólo tras WebAuthn verificado."""
 import base64
+import binascii
 import hashlib
 import hmac
 import os
@@ -60,7 +61,7 @@ def require_operator(go_session: str | None = Cookie(default=None)):
         subject = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)).decode("utf-8")
         if subject != "owner":
             raise ValueError("identidad no autorizada")
-    except (ValueError, TypeError, UnicodeDecodeError):
+    except (ValueError, TypeError, UnicodeDecodeError, binascii.Error):
         raise HTTPException(401, "Sesión inválida o vencida")
     return subject
 
