@@ -19,7 +19,7 @@ def answer(messages: list[dict]) -> str:
             "conversation":messages[:-1][-12:],
             "context":"Sos G.O., asistente de gestión de obras UTE. Respondé en español argentino. Nunca afirmes guardar datos si no están confirmados en PostgreSQL. Distinguí previsto de realizado. No inventes números de presupuesto, permisos ni fechas.",
             "required_capabilities":["chat"],"application_name":"go-ute"
-        },timeout=45)
+        },timeout=45,trust_env=False,follow_redirects=False)
         if response.status_code != 200:
             raise RouterUnavailable("router_http_"+str(response.status_code))
         result=response.json()
