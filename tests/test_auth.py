@@ -26,3 +26,18 @@ def test_non_owner_rejected(monkeypatch):
 def test_no_session():
     with pytest.raises(HTTPException):
         require_operator(None)
+
+def test_malformed_base64_session_is_unauthorized(monkeypatch):
+    monkeypatch.setenv("GO_SESSION_SECRET", "s" * 64)
+    with pytest.raises(HTTPException) as exc:
+        require_operator("123.b3duZXI.A")
+    assert exc.value.status_code == 401
+
+
+def test_malformed_cookie_over_http_returns_401(monkeypatch):
+    from fastapi.testclient import TestClient
+    from go_ute.app import app
+
+    monkeypatch.setenv("GO_SESSION_SECRET", "s" * 64)
+    response = TestClient(app).get("/api/session", cookies={"go_session": "123.b3duZXI.A"})
+    assert response.status_code == 401
