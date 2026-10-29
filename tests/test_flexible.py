@@ -203,3 +203,77 @@ def test_interpreter_exposes_official_event_id_for_safe_correction(monkeypatch):
     assert result["phase"] == "conversation"
     assert event_id in seen[0]
     assert "nunca inventes el UUID" in seen[0]
+
+
+def test_partial_correction_preserves_official_fields_and_inherits_work(monkeypatch):
+    original_id = uuid.uuid4()
+    writes = []
+
+    class Result:
+        def __init__(self, row=None): self.row = row
+        def fetchone(self): return self.row
+
+    class Conn:
+        def execute(self, sql, params):
+            if "FROM go_record_types WHERE" in sql:
+                return Result((1, SCHEMA))
+            if "FROM go_record_events e LEFT JOIN obras" in sql:
+                assert params == (original_id,)
+                assert "NOT EXISTS" in sql
+                return Result(("medicion", 1, "1093",
+                               {"metros_traza": 7, "estado": "previsto"}))
+            if "INSERT INTO go_record_proposals" in sql:
+                writes.append(params)
+                return Result()
+            raise AssertionError("Unexpected SQL")
+
+    @contextmanager
+    def fake_connection():
+        yield Conn()
+
+    monkeypatch.setattr(db, "connection", fake_connection)
+    result = flexible.stage(
+        {"intent": "correct", "record_type": "medicion",
+         "replaces": str(original_id), "values": {"estado": "realizado"}},
+        "Corregí el estado de la medición anterior a realizado",
+    )
+    assert result["phase"] == "flexible_pending"
+    assert "presupuesto 1093" in result["reply"]
+    assert len(writes) == 1
+    assert writes[0][4] == "1093"
+    assert json.loads(writes[0][5]) == {"metros_traza": 7, "estado": "realizado"}
+    assert writes[0][6] == original_id
+
+
+@pytest.mark.parametrize("original,budget", [
+    (None, None),
+    (("medicion", 1, "1093", {"metros_traza": 7, "estado": "previsto"}), "1094"),
+    (("medicion", 0, "1093", {"metros_traza": 7, "estado": "previsto"}), None),
+])
+def test_correction_rejects_stale_wrong_work_or_old_schema(monkeypatch, original, budget):
+    class Result:
+        def __init__(self, row=None): self.row = row
+        def fetchone(self): return self.row
+
+    class Conn:
+        def execute(self, sql, params):
+            if "FROM go_record_types WHERE" in sql:
+                return Result((1, SCHEMA))
+            if "FROM go_record_events e LEFT JOIN obras" in sql:
+                return Result(original)
+            if "INSERT INTO go_record_proposals" in sql:
+                raise AssertionError("No proposal must be inserted")
+            raise AssertionError("Unexpected SQL")
+
+    @contextmanager
+    def fake_connection():
+        yield Conn()
+
+    monkeypatch.setattr(db, "connection", fake_connection)
+    with pytest.raises(flexible.InvalidProposal):
+        flexible.stage(
+            {"intent": "correct", "record_type": "medicion",
+             "budget": budget, "replaces": str(uuid.uuid4()),
+             "values": {"estado": "realizado"}},
+            "Corregí la medición",
+        )
