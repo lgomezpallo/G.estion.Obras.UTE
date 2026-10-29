@@ -2,7 +2,7 @@
 HTML = """<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#142235"><link rel="manifest" href="/manifest.webmanifest"><title>Gestión de Obras UTE</title><style>
 *{box-sizing:border-box}body{margin:0;background:#101923;color:#edf3fa;font:16px system-ui}.app{max-width:800px;margin:auto;height:100dvh;display:flex;flex-direction:column}header{padding:16px;border-bottom:1px solid #38465a;font-weight:700}main{flex:1;overflow:auto;padding:16px}.bubble{margin:12px 0;padding:12px;border-radius:12px;white-space:pre-wrap;background:#26354b}.mine{background:#29486e;margin-left:20%}form{display:flex;gap:8px;padding:12px;border-top:1px solid #38465a}textarea{flex:1;resize:vertical;min-height:48px;border:1px solid #4b5b70;border-radius:12px;background:#202d3e;color:white;padding:12px}button{background:#78a9fa;border:0;border-radius:12px;padding:12px 18px;font-weight:700} .actions{display:flex;gap:8px;margin:8px 0}.actions button{flex:1}.secondary{background:#475569;color:white}.auth{padding:10px 14px;border-bottom:1px solid #38465a}.auth input{width:70%;padding:9px;background:#202d3e;border:1px solid #4b5b70;color:white;border-radius:8px}small{display:block;color:#a9b5c7;padding:0 16px 9px}
-</style></head><body><div class="app"><header>Gestión de Obras UTE</header><div class="auth"><button type="button" id="passkeyLogin">Ingresar con huella</button><div id="passkeySetup" hidden><input type="text" id="activationCode" autocomplete="off" placeholder="Código de activación inicial"><button type="button" id="passkeyRegister">Registrar este teléfono</button></div><button type="button" class="secondary" id="setupToggle">Primer ingreso</button><small id="loginHint">Android puede pedir huella, PIN o patrón.</small></div><main id="messages" aria-live="polite"><div class="bubble">Consultá obras o proponé novedades. Los movimientos se guardan únicamente después de tu confirmación.</div></main><form id="send"><textarea id="message" required placeholder="Contame una novedad o consultá una obra"></textarea><button type="submit">Enviar</button></form><small id="status">Verificando servicio…</small></div><script>
+</style></head><body><div class="app"><header>Gestión de Obras UTE</header><div class="auth"><button type="button" id="passkeyLogin">Ingresar con huella</button><div id="passkeySetup" hidden><input type="text" id="activationCode" autocomplete="off" placeholder="Código de activación inicial"><button type="button" id="passkeyRegister">Registrar este teléfono</button></div><button type="button" class="secondary" id="setupToggle">Primer ingreso</button><small id="loginHint">Android puede pedir huella, PIN o patrón.</small></div><main id="messages" aria-live="polite"><div class="bubble">Consultá obras o proponé novedades. Los movimientos se guardan únicamente después de tu confirmación.</div></main><form id="send"><textarea id="message" required placeholder="Contame una novedad o consultá una obra"></textarea><button type="submit">Enviar</button></form><div class="actions" style="padding:0 12px"><input type="file" id="attachmentFile" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-label="Elegir adjunto" style="min-width:0;max-width:65%"><button type="button" id="uploadAttachment">Adjuntar</button></div><small id="status">Verificando servicio…</small></div><script>
 if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js").catch(()=>{})}
 const messages=document.getElementById("messages"),status=document.getElementById("status");
 function decode64(v){const s=atob(v.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-v.length%4)%4));return Uint8Array.from(s,c=>c.charCodeAt(0));}
@@ -57,4 +57,37 @@ status.textContent=d.phase==="router_disabled"?"Chat inteligente pendiente de ha
 });
 // El estado de sesión y los resultados del chat son la fuente del estado visible.
 // No iniciar otro health asíncrono que pueda sobrescribir errores o "Acceso autorizado".
+
+const attachmentInput=document.getElementById("attachmentFile"),uploadButton=document.getElementById("uploadAttachment");
+uploadButton.onclick=async()=>{
+ const file=attachmentInput.files[0];if(!file)return;
+ if(file.size>5*1024*1024){status.textContent="El adjunto supera 5 MB";return;}
+ uploadButton.disabled=true;
+ try{
+  const r=await fetch("/api/attachments",{method:"POST",credentials:"same-origin",headers:{"X-GO-Filename":encodeURIComponent(file.name)},body:file});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.detail||d.reply||"HTTP "+r.status);
+  bubble(d.reply,"assistant");attachmentInput.value="";
+  if(d.phase==="attachment_pending"&&d.attachment_id){
+   const actions=document.createElement("div");actions.className="actions";
+   const yes=document.createElement("button");yes.textContent="Guardar adjunto";
+   const no=document.createElement("button");no.className="secondary";no.textContent="Descartar";
+   async function resolve(confirm){
+    yes.disabled=true;no.disabled=true;
+    try{
+     const res=await fetch("/api/attachments/decision",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({attachment_id:d.attachment_id,confirm})});
+     const result=await res.json();
+     if(!res.ok)throw Error(result.detail||result.reply||"HTTP "+res.status);
+     bubble(result.reply,"assistant");
+     if(result.phase==="attachment_saved"||result.phase==="attachment_discarded"||result.phase==="attachment_resolved"){actions.remove();}
+     else{yes.disabled=false;no.disabled=false;}
+    }catch(e){status.textContent="No se resolvió el adjunto: "+e.message;yes.disabled=false;no.disabled=false;}
+   }
+   yes.onclick=()=>resolve(true);no.onclick=()=>resolve(false);
+   actions.append(yes,no);messages.appendChild(actions);
+  }
+  status.textContent="Adjunto recibido; falta confirmación";
+ }catch(e){status.textContent="No pude recibir el adjunto: "+e.message;}
+ finally{uploadButton.disabled=false;messages.scrollTop=messages.scrollHeight;}
+};
 </script></body></html>"""
