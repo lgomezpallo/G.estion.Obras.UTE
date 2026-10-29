@@ -18,7 +18,7 @@ def main() -> int:
     stage = "connection"
     try:
         import psycopg
-        from go_ute import db
+        from go_ute import attachments, db
         from go_ute.queries import answer_work_query
         from go_ute.workflow import detect_note, detect_work_registration
 
@@ -91,6 +91,43 @@ def main() -> int:
             if count != 1:
                 raise RuntimeError("duplicate_movement")
 
+            stage = "attachments"
+            # Misma conexión/transacción que el chat: nada queda persistido.
+            # Nunca se imprimen nombres, contenidos, hashes ni identificadores.
+            pdf = b"%PDF-1.7\nprivate fixture"
+            pending_attachment = attachments.stage(pdf, "permiso.pdf")
+            attachment_id = pending_attachment["id"]
+            pending_row = conn.execute(
+                "SELECT estado,contenido,presupuesto FROM go_adjuntos WHERE id=%s",
+                (attachment_id,),
+            ).fetchone()
+            if pending_row != ("pendiente", pdf, None):
+                raise RuntimeError("attachment_not_staged")
+            confirmed = attachments.decide(attachment_id, True, budget)
+            if confirmed.get("phase") != "attachment_saved":
+                raise RuntimeError("attachment_not_confirmed")
+            saved_row = conn.execute(
+                "SELECT estado,presupuesto,contenido FROM go_adjuntos WHERE id=%s",
+                (attachment_id,),
+            ).fetchone()
+            if saved_row != ("confirmado", budget, pdf):
+                raise RuntimeError("attachment_association_not_saved")
+            if attachments.decide(attachment_id, True, budget).get("phase") != "attachment_resolved":
+                raise RuntimeError("attachment_duplicate_not_rejected")
+
+            discarded_attachment = attachments.stage(
+                b"\x89PNG\r\n\x1a\nprivate fixture", "foto.png"
+            )
+            discarded_id = discarded_attachment["id"]
+            if attachments.decide(discarded_id, False).get("phase") != "attachment_discarded":
+                raise RuntimeError("attachment_not_discarded")
+            discarded_row = conn.execute(
+                "SELECT estado,contenido FROM go_adjuntos WHERE id=%s",
+                (discarded_id,),
+            ).fetchone()
+            if discarded_row != ("descartado", None):
+                raise RuntimeError("attachment_bytes_not_erased")
+
             stage = "rollback"
             conn.rollback()
             # Confirmar desde una nueva transacción que no quedaron filas.
@@ -99,6 +136,8 @@ def main() -> int:
                 ("SELECT EXISTS (SELECT 1 FROM propuestas WHERE id=%s)", work_proposal),
                 ("SELECT EXISTS (SELECT 1 FROM propuestas WHERE id=%s)", movement_proposal),
                 ("SELECT EXISTS (SELECT 1 FROM movimientos WHERE propuesta_id=%s)", movement_proposal),
+                ("SELECT EXISTS (SELECT 1 FROM go_adjuntos WHERE id=%s)", attachment_id),
+                ("SELECT EXISTS (SELECT 1 FROM go_adjuntos WHERE id=%s)", discarded_id),
             )
             for query, identifier in checks:
                 if conn.execute(query, (identifier,)).fetchone()[0]:
