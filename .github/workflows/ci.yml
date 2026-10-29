@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           if test -f requirements-chat.txt && test -d tests; then
             python -m pip install -r requirements-chat.txt pytest
-            python -m compileall -q go_ute
+            python -m compileall -q go_ute scripts
             python -m pytest -q
           else
             echo "::notice::Aún falta importar el prototipo; CI no equivale a validación de G.O."
