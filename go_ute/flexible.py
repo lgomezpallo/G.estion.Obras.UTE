@@ -122,9 +122,29 @@ def context() -> str:
             "SELECT DISTINCT ON (nombre) nombre,version,esquema FROM go_record_types "
             "ORDER BY nombre,version DESC LIMIT 30"
         ).fetchall()
+        # Sólo versiones vigentes de eventos confirmados: no historial de chat
+        # ni propuestas pendientes. Los UUID permiten corregir sin adivinar IDs.
+        events = conn.execute(
+            "SELECT e.id,e.tipo,e.version,o.presupuesto,e.datos "
+            "FROM go_record_events e LEFT JOIN obras o ON o.id=e.obra_id "
+            "WHERE NOT EXISTS (SELECT 1 FROM go_record_events n WHERE n.reemplaza=e.id) "
+            "ORDER BY e.creado DESC,e.id DESC LIMIT 8"
+        ).fetchall()
+    recent = []
+    for event_id, kind, version, budget, values in events:
+        # Contexto acotado para evitar volcar registros completos al modelo.
+        summary = {
+            key: value[:160] + "…" if isinstance(value, str) and len(value) > 160 else value
+            for key, value in values.items()
+        }
+        recent.append({
+            "id": str(event_id), "tipo": kind, "version": version,
+            "presupuesto": budget, "datos": summary,
+        })
     return _json({
         "obras": [{"presupuesto": p, "direccion": d} for p, d in works],
         "categorias": [{"nombre": n, "version": v, "atributos": s} for n, v, s in types],
+        "registros_recientes": recent,
     })
 
 
@@ -141,6 +161,9 @@ def interpret(message: str, history: list[dict]) -> dict:
         "texto|numero|booleano|fecha, unidad opcional, obligatorio booleano); "
         "record requiere record_type, budget opcional y values (mapa); "
         "correct requiere lo anterior y replaces (UUID de evento). "
+        "Para corregir, identificá replaces mediante el id de un registro oficial "
+        "en registros_recientes. Si no aparece o hay varios posibles, pedí "
+        "aclaración; nunca inventes el UUID. "
         "No inventes presupuesto, fecha, cantidad ni identidad de obra. "
         "Si es ambiguo, usá conversation y pedí aclaración. "
         "Para categorías nuevas primero proponé define_type; nunca inventes que ya guardaste algo. "
