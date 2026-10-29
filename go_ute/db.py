@@ -131,3 +131,26 @@ def read_chat_turns(limit: int = 30) -> list[dict]:
          "flexible_proposal_id": str(flexible_proposal_id) if flexible_proposal_id else None}
         for message, reply, phase, proposal_id, flexible_proposal_id in reversed(rows)
     ]
+
+
+def read_router_context(limit: int = 6) -> list[dict[str, str]]:
+    """Build bounded conversational context from PostgreSQL, not client-supplied history.
+
+    The ledger remains authoritative for facts; chat turns provide only dialogue
+    continuity. Failed Router/database responses are never replayed as evidence.
+    """
+    limit = max(1, min(int(limit), 12))
+    allowed = {"conversation", "query", "pending", "flexible_pending",
+               "decision_confirmed", "decision_discarded"}
+    pairs = []
+    for turn in read_chat_turns(30):
+        message, reply = turn["message"], turn["reply"]
+        if (turn["phase"] not in allowed or not isinstance(message, str)
+                or not isinstance(reply, str) or not message.strip() or not reply.strip()):
+            continue
+        pairs.append((message[:600], reply[:900]))
+    history = []
+    for message, reply in pairs[-limit:]:
+        history.extend([{"role": "user", "content": message},
+                        {"role": "assistant", "content": reply}])
+    return history
