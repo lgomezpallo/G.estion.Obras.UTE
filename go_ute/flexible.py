@@ -279,8 +279,9 @@ def decide(identifier: str, confirm: bool) -> dict:
             phase = "decision_confirmed"
         # Historial y decisión en la misma transacción; nunca fingir éxito parcial.
         conn.execute(
-            "INSERT INTO go_chat_turns(message,reply,phase) VALUES (%s,%s,%s)",
-            (f"{'Confirmar' if confirm else 'Descartar'} propuesta {ref}", reply, phase),
+            "INSERT INTO go_chat_turns(message,reply,phase,flexible_proposal_id) "
+            "VALUES (%s,%s,%s,%s)",
+            (f"{'Confirmar' if confirm else 'Descartar'} propuesta {ref}", reply, phase, ref),
         )
     return {"phase": phase, "reply": reply}
 
