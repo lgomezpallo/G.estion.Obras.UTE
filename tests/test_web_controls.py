@@ -50,3 +50,9 @@ def test_async_health_does_not_overwrite_login_or_chat_status():
     # que pueda completar después de un error de chat y ocultarlo.
     assert 'fetch("/api/session"' in HTML
     assert 'fetch("/health").then' not in HTML
+
+
+def test_resolved_proposals_are_not_actionable_after_new_session():
+    assert 'const resolvedProposals=new Set(' in HTML
+    assert '["decision_confirmed","decision_discarded"].includes(t.phase)' in HTML
+    assert 't.phase==="pending"&&t.proposal_id&&!resolvedProposals.has(t.proposal_id)' in HTML
