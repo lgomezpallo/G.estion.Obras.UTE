@@ -34,7 +34,7 @@ def test_welcome_explains_confirm_before_persisting():
 
 
 def test_postgresql_failure_keeps_proposal_confirmation_retryable():
-    assert 'if(d.phase==="database_unavailable")' in HTML
+    assert 'd.phase==="database_unavailable"||flexible&&!(["decision_confirmed","decision_discarded","resolved"].includes(d.phase))' in HTML
     assert 'actions.querySelectorAll("button").forEach(x=>x.disabled=false);' in HTML
 
 
