@@ -1,5 +1,6 @@
 """Servidor G.O. con sesiones WebAuthn y persistencia independiente."""
 import logging
+import os
 
 logger = logging.getLogger(__name__)
 from fastapi import FastAPI, Depends, HTTPException, Request, Header
@@ -131,37 +132,40 @@ def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends
         except Exception:
             logger.warning("GO_FLEXIBLE_DECISION=failed")
             return {"phase": "database_unavailable", "reply": "No pude confirmar en PostgreSQL; verificá antes de reintentar."}
-    budget = work_query(body.message)
-    if budget:
-        try:
-            with db.connection() as conn:
-                reply = answer_work_query(conn, budget)
-            return _record_chat(body.message, {"reply": reply, "phase": "query"})
-        except Exception:
+    # En modo IA, todas las novedades y consultas pasan por el motor genérico.
+    # El reconocedor anterior sólo queda como alternativa local sin Router.
+    if os.getenv("GO_ROUTER_ENABLED") != "1":
+        budget = work_query(body.message)
+        if budget:
+            try:
+                with db.connection() as conn:
+                    reply = answer_work_query(conn, budget)
+                return _record_chat(body.message, {"reply": reply, "phase": "query"})
+            except Exception:
+                return _record_chat(body.message, {
+                    "reply": "No pude consultar PostgreSQL. No voy a inventar un historial.",
+                    "phase": "database_unavailable",
+                })
+        candidate = detect_work_registration(body.message) or detect_note(body.message)
+        if candidate:
+            try:
+                ref = db.propose(candidate)
+            except Exception:
+                return _record_chat(body.message, {
+                    "reply": "No pude guardar la propuesta. No hay cambios en los registros.",
+                    "phase": "database_unavailable",
+                })
+            if candidate["tipo"] == "alta_obra":
+                reply = (f"Propongo dar de alta la obra {candidate['presupuesto']} "
+                         f"en {candidate['descripcion']}. Confirmá o descartá. "
+                         "La obra todavía no fue registrada.")
+            else:
+                reply = (f"Propongo registrar para obra {candidate['presupuesto']}: "
+                         f"{candidate['tipo']} ({candidate['estado']}, {candidate['fecha']}). "
+                         f"Identificador: {ref}. Todavía no hay cambios.")
             return _record_chat(body.message, {
-                "reply": "No pude consultar PostgreSQL. No voy a inventar un historial.",
-                "phase": "database_unavailable",
+                "reply": reply, "phase": "pending", "proposal_id": ref,
             })
-    candidate = detect_work_registration(body.message) or detect_note(body.message)
-    if candidate:
-        try:
-            ref = db.propose(candidate)
-        except Exception:
-            return _record_chat(body.message, {
-                "reply": "No pude guardar la propuesta. No hay cambios en los registros.",
-                "phase": "database_unavailable",
-            })
-        if candidate["tipo"] == "alta_obra":
-            reply = (f"Propongo dar de alta la obra {candidate['presupuesto']} "
-                     f"en {candidate['descripcion']}. Confirmá o descartá. "
-                     "La obra todavía no fue registrada.")
-        else:
-            reply = (f"Propongo registrar para obra {candidate['presupuesto']}: "
-                     f"{candidate['tipo']} ({candidate['estado']}, {candidate['fecha']}). "
-                     f"Identificador: {ref}. Todavía no hay cambios.")
-        return _record_chat(body.message, {
-            "reply": reply, "phase": "pending", "proposal_id": ref,
-        })
     history = [
         {"role": x.get("role"), "content": x.get("content")}
         for x in body.history[-12:]
