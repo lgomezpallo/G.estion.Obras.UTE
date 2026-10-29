@@ -91,6 +91,26 @@ def _budget(value: object) -> str | None:
     return value
 
 
+def _checked_budget(message: str, budget: object) -> str | None:
+    """Cross-check model work selection against explicit user evidence.
+
+    A model may use prior dialogue to suggest a work when none is mentioned,
+    but it cannot override an explicit work number or silently choose among
+    several numbers in the current message. The proposed association still
+    requires the operator's confirmation.
+    """
+    proposed = _budget(budget)
+    explicit = set(_WORK_REF.findall(message))
+    if len(explicit) > 1:
+        raise InvalidProposal("Se mencionan varias obras; indicá cuál corresponde antes de registrar o consultar.")
+    if explicit:
+        referenced = next(iter(explicit))
+        if proposed is not None and proposed != referenced:
+            raise InvalidProposal("La obra propuesta no coincide con la indicada en el mensaje.")
+        return referenced
+    return proposed
+
+
 def _schema(value: object) -> dict:
     if not isinstance(value, dict) or not 1 <= len(value) <= 20:
         raise InvalidProposal("Definición de atributos inválida.")
@@ -261,7 +281,7 @@ def interpret(message: str, history: list[dict]) -> dict:
             raise InvalidProposal("Respuesta conversacional inválida.")
         return {"phase": "conversation", "reply": reply}
     if intent == "query":
-        return query(obj.get("record_type"), obj.get("budget"))
+        return query(obj.get("record_type"), _checked_budget(message, obj.get("budget")))
     if intent in ("define_type", "record", "correct"):
         return stage(obj, message)
     raise InvalidProposal("Intención no reconocida; no se modificaron registros.")
@@ -270,7 +290,8 @@ def interpret(message: str, history: list[dict]) -> dict:
 def stage(obj: dict, message: str) -> dict:
     action = obj["intent"]
     name = _name(obj.get("record_type"))
-    budget = _budget(obj.get("budget"))
+    budget = (_budget(obj.get("budget")) if action == "define_type"
+              else _checked_budget(message, obj.get("budget")))
     if not 1 <= len(message) <= 4000:
         raise InvalidProposal("Mensaje inválido.")
     if action == "define_type":
