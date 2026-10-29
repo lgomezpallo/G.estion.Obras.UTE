@@ -93,3 +93,75 @@ def test_confirm_duplicate_work_does_not_insert_another(monkeypatch):
     assert any("ON CONFLICT (presupuesto) DO NOTHING" in sql for sql in statements)
     assert any("situacion='descartada'" in sql for sql in statements)
     assert not any("INSERT INTO movimientos" in sql for sql in statements)
+
+
+def test_confirmation_and_discard_audit_are_atomic_and_not_duplicated(monkeypatch):
+    from contextlib import contextmanager
+    from go_ute import db
+
+    for confirm in (True, False):
+        statements = []
+        state = {"situation": "pendiente"}
+        class Result:
+            def __init__(self, row=None):
+                self.row = row
+            def fetchone(self):
+                return self.row
+        class FakeConnection:
+            def execute(self, sql, params=()):
+                statements.append((sql, params))
+                if "FROM propuestas WHERE" in sql:
+                    return Result(("1190", "excavacion", "realizado",
+                                   date(2026, 10, 29), "Hoy excavaron en la obra 1190",
+                                   state["situation"]))
+                if "SELECT id FROM obras" in sql:
+                    return Result(("work-id",))
+                if "UPDATE propuestas SET situacion=" in sql:
+                    state["situation"] = "confirmada" if confirm else "descartada"
+                return Result()
+        @contextmanager
+        def fake_connection():
+            yield FakeConnection()
+
+        monkeypatch.setattr(db, "connection", fake_connection)
+        ref = "00000000-0000-4000-8000-000000000001"
+        reply = db.decide(ref, confirm)
+        audit = [(sql, params) for sql, params in statements
+                 if "INSERT INTO go_chat_turns" in sql]
+        assert len(audit) == 1
+        assert audit[0][1][0] == ("Confirmar propuesta" if confirm else "Descartar propuesta")
+        assert audit[0][1][1] == reply
+        assert audit[0][1][2] == ("decision_confirmed" if confirm else "decision_discarded")
+        assert audit[0][1][3] == ref
+        assert "ya fue resuelta" in db.decide(ref, confirm)
+        assert len([sql for sql, _ in statements if "INSERT INTO go_chat_turns" in sql]) == 1
+        assert len([sql for sql, _ in statements if "INSERT INTO movimientos" in sql]) == (1 if confirm else 0)
+
+
+def test_missing_work_does_not_record_false_confirmation(monkeypatch):
+    from contextlib import contextmanager
+    from go_ute import db
+
+    statements = []
+    class Result:
+        def __init__(self, row=None):
+            self.row = row
+        def fetchone(self):
+            return self.row
+    class FakeConnection:
+        def execute(self, sql, params=()):
+            statements.append(sql)
+            if "FROM propuestas WHERE" in sql:
+                return Result(("1190", "excavacion", "realizado",
+                               date(2026, 10, 29), "Excavaron", "pendiente"))
+            if "SELECT id FROM obras" in sql:
+                return Result(None)
+            return Result()
+    @contextmanager
+    def fake_connection():
+        yield FakeConnection()
+
+    monkeypatch.setattr(db, "connection", fake_connection)
+    assert "no existe" in db.decide("00000000-0000-4000-8000-000000000001", True)
+    assert not any("INSERT INTO go_chat_turns" in sql for sql in statements)
+    assert not any("INSERT INTO movimientos" in sql for sql in statements)

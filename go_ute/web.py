@@ -49,10 +49,12 @@ async function loadHistory(){
   const d=await r.json();if(!Array.isArray(d.turns))return;
   historyLoaded=true;
   if(d.turns.length)messages.textContent="";
+  // A resolved proposal must not show stale confirmation buttons on a new session.
+  const resolvedProposals=new Set(d.turns.filter(t=>["decision_confirmed","decision_discarded"].includes(t.phase)&&t.proposal_id).map(t=>t.proposal_id));
   for(const t of d.turns){
    if(typeof t.message!=="string"||typeof t.reply!=="string")continue;
    bubble(t.message,"user");bubble(t.reply,"assistant");
-   if(t.phase==="pending"&&t.proposal_id)pendingActions(t.proposal_id);
+   if(t.phase==="pending"&&t.proposal_id&&!resolvedProposals.has(t.proposal_id))pendingActions(t.proposal_id);
    if(!["router_disabled","router_unavailable","database_unavailable"].includes(t.phase)){
     history.push({role:"user",content:t.message},{role:"assistant",content:t.reply});
    }
