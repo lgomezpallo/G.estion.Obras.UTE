@@ -76,3 +76,34 @@ def decide(ref:str,approve:bool)->str:
             (obra[0],ref,fecha,tipo,estado,descripcion))
         conn.execute("UPDATE propuestas SET situacion='confirmada' WHERE id=%s",(ref,))
         return f"Confirmado y guardado en obra {presupuesto}: {tipo} ({estado}, {fecha})."
+
+
+def save_chat_turn(message: str, reply: str, phase: str, proposal_id: str | None = None) -> None:
+    """Persist a conversation turn, not an official work event.
+
+    Never promote model text to confirmed records. The DB transaction is
+    independent of proposals and work movements.
+    """
+    if not message.strip() or not reply.strip():
+        raise ValueError("empty_chat_turn")
+    with connection() as conn:
+        conn.execute(
+            "INSERT INTO go_chat_turns (message,reply,phase,proposal_id) "
+            "VALUES (%s,%s,%s,%s)",
+            (message, reply, phase, proposal_id),
+        )
+
+
+def read_chat_turns(limit: int = 30) -> list[dict]:
+    """Recent turns for the authenticated operator, oldest first."""
+    limit = max(1, min(int(limit), 50))
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT message,reply,phase,proposal_id FROM go_chat_turns "
+            "ORDER BY created_at DESC,id DESC LIMIT %s", (limit,),
+        ).fetchall()
+    return [
+        {"message": message, "reply": reply, "phase": phase,
+         "proposal_id": str(proposal_id) if proposal_id else None}
+        for message, reply, phase, proposal_id in reversed(rows)
+    ]
