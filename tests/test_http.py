@@ -41,7 +41,8 @@ def test_nunca_inventa_historial(monkeypatch):
 
 
 def test_chat_end_to_end_with_simulated_router_no_database_writes(monkeypatch):
-    from go_ute import db, router
+    from go_ute import db, router, flexible
+    monkeypatch.setattr(flexible, "context", lambda: "{}")
     monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
     monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
     monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
@@ -63,7 +64,7 @@ def test_chat_end_to_end_with_simulated_router_no_database_writes(monkeypatch):
         assert response.json()["phase"] == "conversation"
         assert "consultar obras" in response.json()["reply"]
         assert observed["url"] == "http://127.0.0.1:8010/route"
-        assert observed["json"]["task"] == "Hola, qué podés hacer?"
+        assert "Hola, qué podés hacer?" in observed["json"]["task"]
         assert observed["json"]["required_capabilities"] == ["chat"]
         assert observed["json"]["decompose"] is False
     finally:
@@ -71,7 +72,8 @@ def test_chat_end_to_end_with_simulated_router_no_database_writes(monkeypatch):
 
 
 def test_chat_invalid_router_reply_is_safe_failure(monkeypatch):
-    from go_ute import router
+    from go_ute import router, flexible
+    monkeypatch.setattr(flexible, "context", lambda: "{}")
     monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
     monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
     monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
