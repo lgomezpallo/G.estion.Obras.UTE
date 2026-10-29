@@ -10,7 +10,7 @@ function encode64(buffer){return btoa(String.fromCharCode(...new Uint8Array(buff
 function prepareOptions(x){x.challenge=decode64(x.challenge);if(x.user)x.user.id=decode64(x.user.id);if(x.excludeCredentials)x.excludeCredentials=x.excludeCredentials.map(c=>({...c,id:decode64(c.id)}));if(x.allowCredentials)x.allowCredentials=x.allowCredentials.map(c=>({...c,id:decode64(c.id)}));return x;}
 function credentialJSON(c){const r=c.response;const x={id:c.id,rawId:encode64(c.rawId),type:c.type,response:{clientDataJSON:encode64(r.clientDataJSON)}};if(r.attestationObject)x.response.attestationObject=encode64(r.attestationObject);if(r.authenticatorData)x.response.authenticatorData=encode64(r.authenticatorData);if(r.signature)x.response.signature=encode64(r.signature);if(r.userHandle)x.response.userHandle=encode64(r.userHandle);return x;}
 async function postAuth(path,data){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(data)});if(!r.ok)throw Error("Solicitud rechazada ("+r.status+")");return r.json();}
-function loggedIn(){document.querySelector(".auth").hidden=true;status.textContent="Acceso autorizado";}
+function loggedIn(){document.querySelector(".auth").hidden=true;status.textContent="Acceso autorizado";loadHistory();}
 document.getElementById("setupToggle").onclick=()=>{document.getElementById("passkeySetup").hidden=false;};
 document.getElementById("passkeyRegister").onclick=async()=>{
  try{
@@ -33,7 +33,34 @@ document.getElementById("passkeyLogin").onclick=async()=>{
 };
 fetch("/api/session",{credentials:"same-origin"}).then(r=>{if(r.ok)loggedIn();else status.textContent="Ingresá con tu huella o registrá el teléfono";}).catch(()=>{status.textContent="Sin conexión"});
 const history=[];
+let historyLoaded=false;
 function bubble(text,who){const item=document.createElement("div");item.className="bubble"+(who==="user"?" mine":"");item.textContent=text;messages.appendChild(item);return item;}
+function pendingActions(id){
+ const actions=document.createElement("div");actions.className="actions";
+ const yes=document.createElement("button");yes.textContent="Confirmar";yes.onclick=()=>decide(id,true,actions);
+ const no=document.createElement("button");no.textContent="Descartar";no.className="secondary";no.onclick=()=>decide(id,false,actions);
+ actions.append(yes,no);messages.appendChild(actions);
+}
+async function loadHistory(){
+ if(historyLoaded||sending)return;
+ try{
+  const r=await fetch("/api/chat/history",{credentials:"same-origin"});
+  if(!r.ok)return;
+  const d=await r.json();if(!Array.isArray(d.turns))return;
+  historyLoaded=true;
+  if(d.turns.length)messages.textContent="";
+  for(const t of d.turns){
+   if(typeof t.message!=="string"||typeof t.reply!=="string")continue;
+   bubble(t.message,"user");bubble(t.reply,"assistant");
+   if(t.phase==="pending"&&t.proposal_id)pendingActions(t.proposal_id);
+   if(!["router_disabled","router_unavailable","database_unavailable"].includes(t.phase)){
+    history.push({role:"user",content:t.message},{role:"assistant",content:t.reply});
+   }
+  }
+  if(history.length>24)history.splice(0,history.length-24);
+  messages.scrollTop=messages.scrollHeight;
+ }catch(e){status.textContent="No pude recuperar el historial de PostgreSQL";}
+}
 async function decide(id,confirm,actions){actions.querySelectorAll("button").forEach(x=>x.disabled=true);try{
 const r=await fetch("/api/proposals/decision",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({proposal_id:id,confirm})});
 if(!r.ok)throw Error("HTTP "+r.status);const d=await r.json();bubble(d.reply||"Sin respuesta","assistant");
@@ -51,8 +78,8 @@ try{const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"appl
 if(!r.ok){outgoing.remove();box.value=value;status.textContent=r.status===401||r.status===503?"Iniciá sesión o revisá la configuración":"Error HTTP "+r.status;return;}
 const d=await r.json();bubble(d.reply||"Sin respuesta","assistant");
 if(!["router_disabled","router_unavailable","database_unavailable"].includes(d.phase)){history.push({role:"user",content:value},{role:"assistant",content:d.reply||""});if(history.length>24)history.splice(0,history.length-24);}
-if(d.phase==="pending"&&d.proposal_id){const actions=document.createElement("div");actions.className="actions";const yes=document.createElement("button");yes.textContent="Confirmar";yes.onclick=()=>decide(d.proposal_id,true,actions);const no=document.createElement("button");no.textContent="Descartar";no.className="secondary";no.onclick=()=>decide(d.proposal_id,false,actions);actions.append(yes,no);messages.appendChild(actions);}
-status.textContent=d.phase==="router_disabled"?"Chat inteligente pendiente de habilitación":d.phase==="router_unavailable"?"Router no disponible":d.phase==="database_unavailable"?"PostgreSQL no disponible":"Respuesta recibida";
+if(d.phase==="pending"&&d.proposal_id)pendingActions(d.proposal_id);
+status.textContent=d.phase==="router_disabled"?"Chat inteligente pendiente de habilitación":d.phase==="router_unavailable"?"Router no disponible":d.phase==="database_unavailable"?"PostgreSQL no disponible":d.history_saved===false?"Respuesta recibida; historial no guardado":"Respuesta recibida";
 }catch(err){outgoing.remove();box.value=value;status.textContent="Error de conexión";}finally{sending=false;sendButton.disabled=false;messages.scrollTop=messages.scrollHeight;}
 });
 // El estado de sesión y los resultados del chat son la fuente del estado visible.
