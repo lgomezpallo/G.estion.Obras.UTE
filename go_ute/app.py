@@ -219,11 +219,17 @@ async def upload_attachment(
             "phase": "database_unavailable",
             "reply": "No pude recibir el archivo en PostgreSQL. No quedó confirmado.",
         })
+    analysis = item.get("analisis", {})
+    doc_type = analysis.get("tipo", "sin_clasificar")
+    fields = analysis.get("campos", {})
+    budget = fields.get("presupuesto", {}).get("valor")
+    suggestion = f" Se detectó presupuesto {budget} (sin verificar asociación)." if budget else ""
     return {
         "phase": "attachment_pending", "attachment_id": item["id"],
+        "analisis": analysis,
         "reply": f"Recibí {item['nombre']} como {item['formato']}. "
-                 "Está pendiente de confirmación, sin asociar a ninguna obra. "
-                 "No se analizó su contenido.",
+                 f"Clasificación preliminar: {doc_type}.{suggestion} "
+                 "Original y extracción pendientes de confirmación; no se vinculó ninguna obra.",
     }
 
 
