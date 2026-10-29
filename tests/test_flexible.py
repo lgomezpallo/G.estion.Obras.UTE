@@ -488,3 +488,30 @@ def test_query_inherits_explicit_work_without_model_guess(monkeypatch):
     ))
     assert flexible.interpret("¿Qué hay registrado en la obra 1093?", [])["phase"] == "query"
     assert seen == [(None, "1093")]
+
+
+def test_http_chat_rejects_model_work_switch_without_official_mutation(monkeypatch):
+    """HTTP -> Router JSON -> evidence guard -> clarification, no DB mutation."""
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setattr(flexible, "context", lambda message: "{}")
+    monkeypatch.setattr(db, "read_router_context", lambda: [])
+    monkeypatch.setattr(db, "save_chat_turn", lambda *args, **kwargs: None)
+    monkeypatch.setattr(db, "connection", lambda: (_ for _ in ()).throw(
+        AssertionError("No DB writes or reads after conflicting model result")))
+    monkeypatch.setattr(router, "answer", lambda messages: json.dumps({
+        "go_intent": "v1", "intent": "record",
+        "record_type": "medicion", "budget": "1190",
+        "values": {"metros_traza": 7, "estado": "realizado"},
+    }))
+    app.dependency_overrides[require_operator] = lambda: True
+    app.dependency_overrides[verify_origin] = lambda: True
+    try:
+        response = TestClient(app).post("/api/chat", json={
+            "message": "Hoy se midieron 7 metros en la obra 1093",
+        })
+        assert response.status_code == 200
+        assert response.json()["phase"] == "needs_clarification"
+        assert response.json()["history_saved"] is True
+        assert "No se modificaron registros" in response.json()["reply"]
+    finally:
+        app.dependency_overrides.clear()
