@@ -56,3 +56,11 @@ def test_resolved_proposals_are_not_actionable_after_new_session():
     assert 'const resolvedProposals=new Set(' in HTML
     assert '["decision_confirmed","decision_discarded"].includes(t.phase)' in HTML
     assert 't.phase==="pending"&&t.proposal_id&&!resolvedProposals.has(t.proposal_id)' in HTML
+
+def test_flexible_pending_actions_use_chat_confirmation_and_survive_reload():
+    assert 't.phase==="flexible_pending"&&t.flexible_proposal_id' in HTML
+    assert 'pendingActions(t.flexible_proposal_id,true)' in HTML
+    assert 'pendingActions(d.proposal_id,true)' in HTML
+    assert 'flexible?"/api/chat":"/api/proposals/decision"' in HTML
+    assert '(confirm?"Confirmo":"Descarto")+" propuesta "+id' in HTML
+    assert 't.proposal_id||t.flexible_proposal_id' in HTML
