@@ -2,7 +2,7 @@
 import logging
 
 logger = logging.getLogger(__name__)
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Request, Header
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pathlib import Path
 from pydantic import BaseModel, Field
@@ -11,7 +11,7 @@ from .workflow import detect_note, detect_work_registration
 from .queries import work_query, answer_work_query
 from .auth import require_operator, verify_origin, new_session
 from . import passkeys
-from . import db, router
+from . import db, router, attachments
 from .readiness import inspect_configuration, inspect_database
 
 app = FastAPI(title="Gestión de Obras UTE", docs_url=None, redoc_url=None)
@@ -32,6 +32,11 @@ class PasskeyLogin(BaseModel):
 class Decision(BaseModel):
     proposal_id: str
     confirm: bool
+
+class AttachmentDecision(BaseModel):
+    attachment_id: str
+    confirm: bool
+    presupuesto: str | None = None
 
 @app.get("/health")
 def health():
@@ -146,3 +151,52 @@ def decision(body: Decision, authorized=Depends(require_operator), origin=Depend
         return {"reply":"Identificador inválido."}
     except Exception:
         return {"reply":"Falló PostgreSQL; verificá el estado antes de reintentar.","phase":"database_unavailable"}
+
+@app.post("/api/attachments")
+async def upload_attachment(
+    request: Request,
+    filename: str | None = Header(default=None, alias="X-GO-Filename"),
+    authorized=Depends(require_operator),
+    origin=Depends(verify_origin),
+):
+    """Solo sesión WebAuthn y origen HTTPS; streaming acotado sin multipart."""
+    size = 0
+    chunks = []
+    # La petición se lee una única vez y nunca se escribe en el directorio web.
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > attachments.MAX_BYTES:
+            raise HTTPException(413, "El adjunto supera el máximo de 5 MB")
+        chunks.append(chunk)
+    try:
+        item = attachments.stage(b"".join(chunks), filename)
+    except attachments.InvalidAttachment as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception:
+        return JSONResponse(status_code=503, content={
+            "phase": "database_unavailable",
+            "reply": "No pude recibir el archivo en PostgreSQL. No quedó confirmado.",
+        })
+    return {
+        "phase": "attachment_pending", "attachment_id": item["id"],
+        "reply": f"Recibí {item['nombre']} como {item['formato']}. "
+                 "Está pendiente de confirmación, sin asociar a ninguna obra. "
+                 "No se analizó su contenido.",
+    }
+
+
+@app.post("/api/attachments/decision")
+def attachment_decision(
+    body: AttachmentDecision,
+    authorized=Depends(require_operator),
+    origin=Depends(verify_origin),
+):
+    try:
+        return attachments.decide(body.attachment_id, body.confirm, body.presupuesto)
+    except attachments.InvalidAttachment as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception:
+        return JSONResponse(status_code=503, content={
+            "phase": "database_unavailable",
+            "reply": "PostgreSQL no respondió; verificá antes de reintentar.",
+        })
