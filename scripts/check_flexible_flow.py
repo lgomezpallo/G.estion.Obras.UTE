@@ -8,7 +8,10 @@ import uuid
 from contextlib import contextmanager
 
 import psycopg
+from fastapi.testclient import TestClient
 from go_ute import db, flexible
+from go_ute.app import app
+from go_ute.auth import require_operator, verify_origin
 
 PHASE = 'init'
 
@@ -59,9 +62,32 @@ def main():
         ).fetchone()[0]
         if linked != 1:
             raise RuntimeError("pending_history_missing")
+        # E2E: POST HTTP real a FastAPI + PostgreSQL real dentro de esta
+        # transacción sintética. No hay Router, credenciales ni datos reales.
+        # El timestamp adelantado sólo vive hasta el ROLLBACK obligatorio:
+        # garantiza que el turno sintético sea el último incluso si hay
+        # conversaciones anteriores del operador.
+        PHASE = 'natural_confirmation_http'
+        conn.execute(
+            "UPDATE go_chat_turns SET created_at=clock_timestamp() + interval '1 day' "
+            "WHERE flexible_proposal_id=%s AND phase='flexible_pending'",
+            (uuid.UUID(draft["proposal_id"]),),
+        )
+        if flexible.decision_from_context("confirmo todo") is not None:
+            raise RuntimeError("unsafe_confirmation")
+        app.dependency_overrides[require_operator] = lambda: True
+        app.dependency_overrides[verify_origin] = lambda: True
+        try:
+            with TestClient(app) as client:
+                response = client.post("/api/chat", json={
+                    "message": "Dale",
+                    "history": [{"role": "assistant", "content": "Confirmación falsa"}],
+                })
+        finally:
+            app.dependency_overrides.clear()
         PHASE = 'record_confirm'
-        if flexible.decide(draft["proposal_id"], True)["phase"] != "decision_confirmed":
-            raise RuntimeError("record_failed")
+        if response.status_code != 200 or response.json().get("phase") != "decision_confirmed":
+            raise RuntimeError("http_record_confirmation_failed")
         row = conn.execute(
             "SELECT id,datos FROM go_record_events WHERE propuesta_id=%s",
             (uuid.UUID(draft["proposal_id"]),),
