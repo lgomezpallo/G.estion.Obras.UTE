@@ -131,7 +131,8 @@ def test_decision_postgresql_failure_is_retryable_without_500(monkeypatch):
 
 
 def test_chat_router_auth_rejection_is_diagnosable_without_leaking_token(monkeypatch, caplog):
-    from go_ute import router
+    from go_ute import router, flexible
+    monkeypatch.setattr(flexible, "context", lambda: "{}")
     monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
     monkeypatch.setenv("GO_ROUTER_TOKEN", "test-secret-must-never-be-logged")
     monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
@@ -155,7 +156,8 @@ def test_chat_router_auth_rejection_is_diagnosable_without_leaking_token(monkeyp
 
 
 def test_chat_router_contract_rejection_is_diagnosable(monkeypatch):
-    from go_ute import router
+    from go_ute import router, flexible
+    monkeypatch.setattr(flexible, "context", lambda: "{}")
     monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
     monkeypatch.setenv("GO_ROUTER_TOKEN", "dummy-for-test")
     monkeypatch.setenv("GO_ROUTER_URL", "http://127.0.0.1:8010")
