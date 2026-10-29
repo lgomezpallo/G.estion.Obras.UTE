@@ -126,13 +126,15 @@ def chat_history(authorized=Depends(require_operator)):
 
 @app.post("/api/chat")
 def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends(verify_origin)):
-    request_decision = flexible.decision_from_message(body.message)
-    if request_decision:
-        try:
+    try:
+        request_decision = flexible.decision_from_message(body.message)
+        if request_decision is None:
+            request_decision = flexible.decision_from_context(body.message)
+        if request_decision:
             return flexible.decide(*request_decision)
-        except Exception:
-            logger.warning("GO_FLEXIBLE_DECISION=failed")
-            return {"phase": "database_unavailable", "reply": "No pude confirmar en PostgreSQL; verificá antes de reintentar."}
+    except Exception:
+        logger.warning("GO_FLEXIBLE_DECISION=failed")
+        return {"phase": "database_unavailable", "reply": "No pude confirmar en PostgreSQL; verificá antes de reintentar."}
     # En modo IA, todas las novedades y consultas pasan por el motor genérico.
     # El reconocedor anterior sólo queda como alternativa local sin Router.
     if os.getenv("GO_ROUTER_ENABLED") != "1":
