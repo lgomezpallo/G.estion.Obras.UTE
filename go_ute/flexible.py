@@ -38,6 +38,44 @@ def decision_from_message(message: str) -> tuple[str, bool] | None:
         return None
 
 
+
+# Las confirmaciones breves son una excepción deliberadamente acotada al motor
+# de interpretación: sólo resuelven la propuesta flexible del turno inmediato
+# anterior, identificada por PostgreSQL. Nunca confirman una novedad implícita.
+_SHORT_CONFIRM = re.compile(
+    r"^\\s*(?:s[ií][, ]+)?(?:confirmo|confirm[aá](?:la)?|confirmar)"
+    r"(?:\\s+(?:la|esa|esta)\\s+propuesta)?[.!]?\\s*$", re.I
+)
+_SHORT_DISCARD = re.compile(
+    r"^\\s*(?:no[, ]+)?(?:descarto|descart[aá](?:la)?|descartar)"
+    r"(?:\\s+(?:la|esa|esta)\\s+propuesta)?[.!]?\\s*$", re.I
+)
+
+
+def decision_from_context(message: str) -> tuple[str, bool] | None:
+    """Resuelve 'confirmá'/'descartala' sólo contra el último turno oficial.
+
+    Nunca se usa el historial suministrado por el navegador ni se adivina
+    entre propuestas anteriores. La decisión final sigue validándose bajo
+    bloqueo transaccional en decide().
+    """
+    confirm = bool(_SHORT_CONFIRM.fullmatch(message))
+    discard = bool(_SHORT_DISCARD.fullmatch(message))
+    if not (confirm or discard):
+        return None
+    turns = db.read_chat_turns(1)
+    if not turns:
+        return None
+    latest = turns[-1]
+    if latest.get("phase") != "flexible_pending":
+        return None
+    identifier = latest.get("flexible_proposal_id")
+    try:
+        return str(uuid.UUID(identifier)), confirm
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 def _name(value: object) -> str:
     if not isinstance(value, str) or not _NAME.fullmatch(value):
         raise InvalidProposal("Categoría o atributo inválido.")
