@@ -100,7 +100,8 @@ def decide(ref:str,approve:bool)->str:
         return reply
 
 
-def save_chat_turn(message: str, reply: str, phase: str, proposal_id: str | None = None) -> None:
+def save_chat_turn(message: str, reply: str, phase: str, proposal_id: str | None = None,
+                   flexible_proposal_id: str | None = None) -> None:
     """Persist a conversation turn, not an official work event.
 
     Never promote model text to confirmed records. The DB transaction is
@@ -110,9 +111,9 @@ def save_chat_turn(message: str, reply: str, phase: str, proposal_id: str | None
         raise ValueError("empty_chat_turn")
     with connection() as conn:
         conn.execute(
-            "INSERT INTO go_chat_turns (message,reply,phase,proposal_id) "
-            "VALUES (%s,%s,%s,%s)",
-            (message, reply, phase, proposal_id),
+            "INSERT INTO go_chat_turns (message,reply,phase,proposal_id,flexible_proposal_id) "
+            "VALUES (%s,%s,%s,%s,%s)",
+            (message, reply, phase, proposal_id, flexible_proposal_id),
         )
 
 
@@ -121,11 +122,12 @@ def read_chat_turns(limit: int = 30) -> list[dict]:
     limit = max(1, min(int(limit), 50))
     with connection() as conn:
         rows = conn.execute(
-            "SELECT message,reply,phase,proposal_id FROM go_chat_turns "
+            "SELECT message,reply,phase,proposal_id,flexible_proposal_id FROM go_chat_turns "
             "ORDER BY created_at DESC,id DESC LIMIT %s", (limit,),
         ).fetchall()
     return [
         {"message": message, "reply": reply, "phase": phase,
-         "proposal_id": str(proposal_id) if proposal_id else None}
-        for message, reply, phase, proposal_id in reversed(rows)
+         "proposal_id": str(proposal_id) if proposal_id else None,
+         "flexible_proposal_id": str(flexible_proposal_id) if flexible_proposal_id else None}
+        for message, reply, phase, proposal_id, flexible_proposal_id in reversed(rows)
     ]

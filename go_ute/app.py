@@ -104,7 +104,8 @@ def _record_chat(message: str, result: dict) -> dict:
     """Conversation history is not the official works ledger."""
     try:
         db.save_chat_turn(message, result["reply"], result["phase"],
-                          None if result["phase"] == "flexible_pending" else result.get("proposal_id"))
+                          result.get("proposal_id") if result["phase"] == "pending" else None,
+                          result.get("proposal_id") if result["phase"] == "flexible_pending" else None)
         result["history_saved"] = True
     except Exception:
         # Do not log message, response, SQL, DSN or credential details.

@@ -27,7 +27,7 @@ def test_chat_turn_saved_after_simulated_router_reply(monkeypatch):
         result = response.json()
         assert result["phase"] == "conversation"
         assert result["history_saved"] is True
-        assert saved == [("Hola, G.O.", "Respuesta simulada, sin proveedor", "conversation", None)]
+        assert saved == [("Hola, G.O.", "Respuesta simulada, sin proveedor", "conversation", None, None)]
     finally:
         app.dependency_overrides.clear()
 
@@ -88,7 +88,7 @@ def test_postgresql_adapter_uses_parameterized_insert(monkeypatch):
     db.save_chat_turn("Mensaje", "Respuesta", "conversation")
     assert len(calls) == 1
     assert "INSERT INTO go_chat_turns" in calls[0][0]
-    assert calls[0][1] == ("Mensaje", "Respuesta", "conversation", None)
+    assert calls[0][1] == ("Mensaje", "Respuesta", "conversation", None, None)
 
 
 def test_postgresql_adapter_returns_oldest_first(monkeypatch):
@@ -99,8 +99,8 @@ def test_postgresql_adapter_returns_oldest_first(monkeypatch):
             return self
         def fetchall(self):
             return [
-                ("Nuevo", "R2", "conversation", None),
-                ("Anterior", "R1", "pending", None),
+                ("Nuevo", "R2", "conversation", None, None),
+                ("Anterior", "R1", "pending", None, None),
             ]
     @contextmanager
     def fake_connection():
@@ -109,3 +109,31 @@ def test_postgresql_adapter_returns_oldest_first(monkeypatch):
     result = db.read_chat_turns(2)
     assert [x["message"] for x in result] == ["Anterior", "Nuevo"]
     assert [x["phase"] for x in result] == ["pending", "conversation"]
+
+def test_flexible_pending_is_linked_to_its_own_proposal_not_legacy_fk(monkeypatch):
+    import uuid
+    ref = str(uuid.uuid4())
+    captured = []
+    monkeypatch.setattr(db, "save_chat_turn", lambda *args: captured.append(args))
+    from go_ute.app import _record_chat
+    result = _record_chat("Novedad de obra", {
+        "reply": "Propuesta pendiente", "phase": "flexible_pending", "proposal_id": ref,
+    })
+    assert result["history_saved"] is True
+    assert captured == [("Novedad de obra", "Propuesta pendiente", "flexible_pending", None, ref)]
+
+
+def test_flexible_reference_survives_history_adapter(monkeypatch):
+    import uuid
+    ref = uuid.uuid4()
+    class Conn:
+        def execute(self, query, params):
+            assert "flexible_proposal_id" in query
+            return self
+        def fetchall(self):
+            return [("Novedad", "Confirmar", "flexible_pending", None, ref)]
+    @contextmanager
+    def fake_connection():
+        yield Conn()
+    monkeypatch.setattr(db, "connection", fake_connection)
+    assert db.read_chat_turns(1)[0]["flexible_proposal_id"] == str(ref)

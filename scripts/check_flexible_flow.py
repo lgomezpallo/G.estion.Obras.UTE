@@ -48,6 +48,17 @@ def main():
             "intent": "record", "record_type": name, "budget": budget,
             "values": {"longitud": 7},
         }, "Novedad sintética")
+        PHASE = 'pending_history'
+        db.save_chat_turn("Novedad sintética", draft["reply"], "flexible_pending",
+                          flexible_proposal_id=draft["proposal_id"])
+        linked = conn.execute(
+            "SELECT count(*) FROM go_chat_turns "
+            "WHERE flexible_proposal_id=%s AND phase='flexible_pending'",
+            (uuid.UUID(draft["proposal_id"]),),
+        ).fetchone()[0]
+        if linked != 1:
+            raise RuntimeError("pending_history_missing")
+        PHASE = 'record_confirm'
         if flexible.decide(draft["proposal_id"], True)["phase"] != "decision_confirmed":
             raise RuntimeError("record_failed")
         row = conn.execute(
@@ -77,6 +88,15 @@ def main():
         ).fetchone()[0]
         if audit != 3:
             raise RuntimeError("audit_failed")
+        PHASE = 'audit_references'
+        references = conn.execute(
+            "SELECT count(*) FROM go_chat_turns "
+            "WHERE phase='decision_confirmed' AND flexible_proposal_id IN (%s,%s,%s)",
+            (uuid.UUID(definition["proposal_id"]), uuid.UUID(draft["proposal_id"]),
+             uuid.UUID(correction["proposal_id"])),
+        ).fetchone()[0]
+        if references != 3:
+            raise RuntimeError("audit_reference_missing")
     finally:
         conn.rollback()
         conn.close()
