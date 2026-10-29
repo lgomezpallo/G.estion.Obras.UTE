@@ -36,7 +36,7 @@ def test_confirmation_is_explicit_uuid_not_implicit_agreement():
 
 def test_router_is_not_called_or_db_read_when_gate_disabled(monkeypatch):
     monkeypatch.setenv("GO_ROUTER_ENABLED", "0")
-    monkeypatch.setattr(flexible, "context", lambda: (_ for _ in ()).throw(AssertionError("No DB")))
+    monkeypatch.setattr(flexible, "context", lambda message: (_ for _ in ()).throw(AssertionError("No DB")))
     monkeypatch.setattr(router, "answer", lambda *a: (_ for _ in ()).throw(AssertionError("No inference")))
     with pytest.raises(router.RouterUnavailable):
         flexible.interpret("Hola", [])
@@ -44,7 +44,7 @@ def test_router_is_not_called_or_db_read_when_gate_disabled(monkeypatch):
 
 def test_model_proposes_new_category_but_never_commits_it(monkeypatch):
     monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
-    monkeypatch.setattr(flexible, "context", lambda: '{"obras":[],"categorias":[]}')
+    monkeypatch.setattr(flexible, "context", lambda message: '{"obras":[],"categorias":[]}')
     payload = {"go_intent": "v1", "intent": "define_type", "record_type": "medicion",
                "schema": SCHEMA}
     monkeypatch.setattr(router, "answer", lambda messages: json.dumps(payload))
@@ -186,7 +186,7 @@ def test_interpreter_context_uses_current_official_events_with_bounded_values(mo
 def test_interpreter_exposes_official_event_id_for_safe_correction(monkeypatch):
     event_id = str(uuid.uuid4())
     monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
-    monkeypatch.setattr(flexible, "context", lambda: json.dumps({
+    monkeypatch.setattr(flexible, "context", lambda message: json.dumps({
         "obras": [], "categorias": [],
         "registros_recientes": [{"id": event_id, "tipo": "medicion",
                                  "presupuesto": "1093", "datos": {"metros_traza": 7}}],
@@ -277,3 +277,83 @@ def test_correction_rejects_stale_wrong_work_or_old_schema(monkeypatch, original
              "values": {"estado": "realizado"}},
             "Corregí la medición",
         )
+
+
+def test_explicit_budget_includes_older_official_records_without_guessing(monkeypatch):
+    """Un evento antiguo de la obra mencionada no desaparece del contexto."""
+    old_id = uuid.uuid4()
+    seen = []
+
+    class Result:
+        def __init__(self, rows=None, row=None):
+            self.rows, self.row = rows, row
+        def fetchall(self):
+            return self.rows
+        def fetchone(self):
+            return self.row
+
+    class Conn:
+        def execute(self, sql, params=None):
+            seen.append((sql, params))
+            if "FROM obras ORDER BY" in sql:
+                return Result(rows=[("1200", "Otra obra")])
+            if "DISTINCT ON (nombre)" in sql:
+                return Result(rows=[("medicion", 1, SCHEMA)])
+            if "FROM go_record_events e LEFT JOIN obras" in sql:
+                return Result(rows=[])
+            if "FROM obras WHERE presupuesto=%s" in sql:
+                assert params == ("1093",)
+                return Result(row=("1093", "Rivadavia y Rodríguez Peña"))
+            if "FROM go_record_events e JOIN obras" in sql:
+                assert params == ("1093",)
+                assert "NOT EXISTS" in sql and "LIMIT 12" in sql
+                return Result(rows=[(old_id, "medicion", 1, "1093",
+                                    {"metros_traza": 7, "estado": "realizado"})])
+            raise AssertionError("Consulta inesperada")
+
+    @contextmanager
+    def fake_connection():
+        yield Conn()
+
+    monkeypatch.setattr(db, "connection", fake_connection)
+    payload = json.loads(flexible.context("Corregí la medición de obra 1093"))
+    assert payload["obra_referida"]["presupuesto"] == "1093"
+    assert payload["registros_obra"][0]["id"] == str(old_id)
+    assert payload["registros_recientes"] == []
+    assert len(seen) == 5
+    assert all("1093" not in sql for sql, _ in seen)
+
+
+def test_multiple_budgets_do_not_select_a_work_without_clarification(monkeypatch):
+    seen = []
+    class Result:
+        def fetchall(self):
+            return []
+    class Conn:
+        def execute(self, sql, params=None):
+            seen.append((sql, params))
+            return Result()
+    @contextmanager
+    def fake_connection():
+        yield Conn()
+    monkeypatch.setattr(db, "connection", fake_connection)
+    payload = json.loads(flexible.context("Compará obra 1093 con presupuesto 1190"))
+    assert "obra_referida" not in payload
+    assert "registros_obra" not in payload
+    assert len(seen) == 3
+    assert all(params is None for _, params in seen)
+
+
+def test_interpret_passes_message_to_context_for_scoped_evidence(monkeypatch):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    seen = []
+    def official(message):
+        seen.append(message)
+        return '{"obras":[],"categorias":[],"registros_recientes":[]}'
+    monkeypatch.setattr(flexible, "context", official)
+    monkeypatch.setattr(router, "answer", lambda messages: json.dumps({
+        "go_intent": "v1", "intent": "conversation", "reply": "Necesito confirmar la obra."
+    }))
+    result = flexible.interpret("Obra 1093, ¿qué registramos?", [])
+    assert result["phase"] == "conversation"
+    assert seen == ["Obra 1093, ¿qué registramos?"]
