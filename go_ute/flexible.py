@@ -43,8 +43,9 @@ def decision_from_message(message: str) -> tuple[str, bool] | None:
 # de interpretación: sólo resuelven la propuesta flexible del turno inmediato
 # anterior, identificada por PostgreSQL. Nunca confirman una novedad implícita.
 _SHORT_CONFIRM = re.compile(
-    r"^\\s*(?:s[ií][, ]+)?(?:confirmo|confirm[aá](?:la)?|confirmar)"
-    r"(?:\\s+(?:la|esa|esta)\\s+propuesta)?[.!]?\\s*$", re.I
+    r"^\\s*(?:(?:s[ií]|dale|ok(?:ay)?)|"
+    r"(?:s[ií][, ]+)?(?:confirmo|confirm[aá](?:la)?|confirmar)"
+    r"(?:\\s+(?:la|esa|esta)\\s+propuesta)?)[.!]?\\s*$", re.I
 )
 _SHORT_DISCARD = re.compile(
     r"^\\s*(?:no[, ]+)?(?:descarto|descart[aá](?:la)?|descartar)"
