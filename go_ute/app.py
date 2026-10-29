@@ -123,6 +123,13 @@ def chat_history(authorized=Depends(require_operator)):
 
 @app.post("/api/chat")
 def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends(verify_origin)):
+    request_decision = flexible.decision_from_message(body.message)
+    if request_decision:
+        try:
+            return flexible.decide(*request_decision)
+        except Exception:
+            logger.warning("GO_FLEXIBLE_DECISION=failed")
+            return {"phase": "database_unavailable", "reply": "No pude confirmar en PostgreSQL; verificá antes de reintentar."}
     budget = work_query(body.message)
     if budget:
         try:
@@ -160,8 +167,13 @@ def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends
         if x.get("role") in ("user", "assistant") and isinstance(x.get("content"), str)
     ]
     try:
-        reply = router.answer(history + [{"role": "user", "content": body.message}])
-        return _record_chat(body.message, {"reply": reply, "phase": "conversation"})
+        result = flexible.interpret(body.message, history)
+        return _record_chat(body.message, result)
+    except flexible.InvalidProposal:
+        return _record_chat(body.message, {
+            "reply": "Necesito aclarar la categoría, los datos o la obra antes de proponer cambios. No se modificaron registros.",
+            "phase": "needs_clarification",
+        })
     except router.RouterUnavailable as exc:
         reason = str(exc)
         safe_reason = reason if reason in (
