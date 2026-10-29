@@ -372,7 +372,9 @@ def test_contextual_decision_uses_only_immediately_pending_postgres_turn(monkeyp
     assert flexible.decision_from_context("Sí, confirmá la propuesta") == (ref, True)
     assert flexible.decision_from_context("Descartala") == (ref, False)
     assert flexible.decision_from_context("No, descartá esa propuesta") == (ref, False)
-    assert calls == [1, 1, 1, 1]
+    assert flexible.decision_from_context("Dale") == (ref, True)
+    assert flexible.decision_from_context("Sí") == (ref, True)
+    assert calls == [1, 1, 1, 1, 1, 1]
 
 
 def test_contextual_decision_never_uses_vague_agreement_or_stale_proposal(monkeypatch):
@@ -382,11 +384,11 @@ def test_contextual_decision_never_uses_vague_agreement_or_stale_proposal(monkey
         calls.append(limit)
         return [{"phase": "conversation", "flexible_proposal_id": ref}]
     monkeypatch.setattr(db, "read_chat_turns", latest)
-    assert flexible.decision_from_context("dale") is None
     assert flexible.decision_from_context("confirmo todo") is None
     assert calls == []  # no PostgreSQL access for unrelated conversation
+    assert flexible.decision_from_context("Dale") is None
     assert flexible.decision_from_context("Confirmo") is None
-    assert calls == [1]
+    assert calls == [1, 1]
     monkeypatch.setattr(db, "read_chat_turns", lambda limit: [
         {"phase": "flexible_pending", "flexible_proposal_id": "invalid"}])
     assert flexible.decision_from_context("Confirmá") is None
