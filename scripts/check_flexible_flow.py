@@ -70,7 +70,6 @@ def main():
         PHASE = 'audit'
         audit = conn.execute(
             "SELECT count(*) FROM go_chat_turns WHERE phase='decision_confirmed' "
-            "AND message LIKE 'Confirmar propuesta %' "
             "AND message IN (%s,%s,%s)",
             ("Confirmar propuesta " + definition["proposal_id"],
              "Confirmar propuesta " + draft["proposal_id"],
