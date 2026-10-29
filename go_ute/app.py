@@ -99,21 +99,50 @@ def logout(response: Response, origin=Depends(verify_origin)):
 def session(authorized=Depends(require_operator)):
     return {"ok":True}
 
+def _record_chat(message: str, result: dict) -> dict:
+    """Conversation history is not the official works ledger."""
+    try:
+        db.save_chat_turn(message, result["reply"], result["phase"], result.get("proposal_id"))
+        result["history_saved"] = True
+    except Exception:
+        # Do not log message, response, SQL, DSN or credential details.
+        logger.warning("GO_CHAT_HISTORY_PERSISTENCE=failed")
+        result["history_saved"] = False
+    return result
+
+
+@app.get("/api/chat/history")
+def chat_history(authorized=Depends(require_operator)):
+    try:
+        return {"turns": db.read_chat_turns()}
+    except Exception:
+        return JSONResponse(status_code=503, content={
+            "phase": "database_unavailable", "turns": [],
+        })
+
+
 @app.post("/api/chat")
 def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends(verify_origin)):
-    budget=work_query(body.message)
+    budget = work_query(body.message)
     if budget:
         try:
             with db.connection() as conn:
-                return {"reply":answer_work_query(conn,budget),"phase":"query"}
+                reply = answer_work_query(conn, budget)
+            return _record_chat(body.message, {"reply": reply, "phase": "query"})
         except Exception:
-            return {"reply":"No pude consultar PostgreSQL. No voy a inventar un historial.","phase":"database_unavailable"}
-    candidate=detect_work_registration(body.message) or detect_note(body.message)
+            return _record_chat(body.message, {
+                "reply": "No pude consultar PostgreSQL. No voy a inventar un historial.",
+                "phase": "database_unavailable",
+            })
+    candidate = detect_work_registration(body.message) or detect_note(body.message)
     if candidate:
         try:
-            ref=db.propose(candidate)
+            ref = db.propose(candidate)
         except Exception:
-            return {"reply":"No pude guardar la propuesta. No hay cambios en los registros.","phase":"database_unavailable"}
+            return _record_chat(body.message, {
+                "reply": "No pude guardar la propuesta. No hay cambios en los registros.",
+                "phase": "database_unavailable",
+            })
         if candidate["tipo"] == "alta_obra":
             reply = (f"Propongo dar de alta la obra {candidate['presupuesto']} "
                      f"en {candidate['descripcion']}. Confirmá o descartá. "
@@ -122,13 +151,19 @@ def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends
             reply = (f"Propongo registrar para obra {candidate['presupuesto']}: "
                      f"{candidate['tipo']} ({candidate['estado']}, {candidate['fecha']}). "
                      f"Identificador: {ref}. Todavía no hay cambios.")
-        return {"reply":reply,"phase":"pending","proposal_id":ref}
-    history=[{"role":x.get("role"),"content":x.get("content")} for x in body.history[-12:] if x.get("role") in ("user","assistant") and isinstance(x.get("content"),str)]
+        return _record_chat(body.message, {
+            "reply": reply, "phase": "pending", "proposal_id": ref,
+        })
+    history = [
+        {"role": x.get("role"), "content": x.get("content")}
+        for x in body.history[-12:]
+        if x.get("role") in ("user", "assistant") and isinstance(x.get("content"), str)
+    ]
     try:
-        return {"reply":router.answer(history+[{"role":"user","content":body.message}]),"phase":"conversation"}
+        reply = router.answer(history + [{"role": "user", "content": body.message}])
+        return _record_chat(body.message, {"reply": reply, "phase": "conversation"})
     except router.RouterUnavailable as exc:
         reason = str(exc)
-        # Solo códigos internos: nunca registrar credenciales, prompts ni cuerpos HTTP.
         safe_reason = reason if reason in (
             "router_pending_validation", "router_not_configured",
             "router_http_401", "router_http_403", "router_http_400",
@@ -136,12 +171,19 @@ def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends
         ) else "router_unavailable"
         logger.warning("GO_ROUTER_FAILURE reason=%s", safe_reason)
         if reason == "router_pending_validation":
-            return {"reply":"El chat inteligente sigue deshabilitado hasta validar los modelos gratuitos del Router. No se modificaron datos.","phase":"router_disabled"}
-        if reason in ("router_http_401", "router_http_403"):
-            return {"reply":"El Router rechazó la autenticación de G.O. No se modificaron datos.","phase":"router_unavailable"}
-        if reason in ("router_http_400", "router_http_422"):
-            return {"reply":"El Router rechazó el formato de la solicitud de G.O. No se modificaron datos.","phase":"router_unavailable"}
-        return {"reply":"El Router no está disponible. No se modificaron datos.","phase":"router_unavailable"}
+            reply = "El chat inteligente sigue deshabilitado hasta validar los modelos gratuitos del Router. No se modificaron datos."
+            phase = "router_disabled"
+        elif reason in ("router_http_401", "router_http_403"):
+            reply = "El Router rechazó la autenticación de G.O. No se modificaron datos."
+            phase = "router_unavailable"
+        elif reason in ("router_http_400", "router_http_422"):
+            reply = "El Router rechazó el formato de la solicitud de G.O. No se modificaron datos."
+            phase = "router_unavailable"
+        else:
+            reply = "El Router no está disponible. No se modificaron datos."
+            phase = "router_unavailable"
+        return _record_chat(body.message, {"reply": reply, "phase": phase})
+
 
 @app.post("/api/proposals/decision")
 def decision(body: Decision, authorized=Depends(require_operator), origin=Depends(verify_origin)):
