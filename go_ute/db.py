@@ -50,6 +50,20 @@ def propose(data:dict)->str:
             (ref,data["presupuesto"],data["tipo"],data["estado"],data["fecha"],data["descripcion"]))
     return ref
 
+def _audit_decision(conn, ref: str, confirm: bool, reply: str, phase: str) -> None:
+    """Write a confirmed decision to chat history in the SAME transaction.
+
+    This is a conversation/audit entry, never an additional work movement.
+    If this write fails, the proposal decision rolls back too.
+    """
+    conn.execute(
+        "INSERT INTO go_chat_turns (message,reply,phase,proposal_id) "
+        "VALUES (%s,%s,%s,%s)",
+        ("Confirmar propuesta" if confirm else "Descartar propuesta",
+         reply, phase, ref),
+    )
+
+
 def decide(ref:str,approve:bool)->str:
     uuid.UUID(ref)
     with connection() as conn:
@@ -59,7 +73,9 @@ def decide(ref:str,approve:bool)->str:
         if situacion!="pendiente": return "La propuesta ya fue resuelta; no se duplicó ningún movimiento."
         if not approve:
             conn.execute("UPDATE propuestas SET situacion='descartada' WHERE id=%s",(ref,))
-            return "Propuesta descartada, sin modificar obras."
+            reply = "Propuesta descartada, sin modificar obras."
+            _audit_decision(conn, ref, False, reply, "decision_discarded")
+            return reply
         if tipo=="alta_obra":
             created=conn.execute(
                 "INSERT INTO obras (presupuesto,direccion) VALUES (%s,%s) "
@@ -67,15 +83,21 @@ def decide(ref:str,approve:bool)->str:
                 (presupuesto,descripcion)).fetchone()
             if not created:
                 conn.execute("UPDATE propuestas SET situacion='descartada' WHERE id=%s",(ref,))
-                return f"La obra {presupuesto} ya estaba registrada. No se duplicó."
+                reply = f"La obra {presupuesto} ya estaba registrada. No se duplicó."
+                _audit_decision(conn, ref, True, reply, "decision_discarded")
+                return reply
             conn.execute("UPDATE propuestas SET situacion='confirmada' WHERE id=%s",(ref,))
-            return f"Obra {presupuesto} registrada en {descripcion}. Todavía no tiene movimientos confirmados."
+            reply = f"Obra {presupuesto} registrada en {descripcion}. Todavía no tiene movimientos confirmados."
+            _audit_decision(conn, ref, True, reply, "decision_confirmed")
+            return reply
         obra=conn.execute("SELECT id FROM obras WHERE presupuesto=%s",(presupuesto,)).fetchone()
         if not obra: return "La obra no existe todavía. Primero debe registrarse y confirmarse su identidad."
         conn.execute("INSERT INTO movimientos (obra_id,propuesta_id,fecha,tipo,estado,descripcion) VALUES (%s,%s,%s,%s,%s,%s)",
             (obra[0],ref,fecha,tipo,estado,descripcion))
         conn.execute("UPDATE propuestas SET situacion='confirmada' WHERE id=%s",(ref,))
-        return f"Confirmado y guardado en obra {presupuesto}: {tipo} ({estado}, {fecha})."
+        reply = f"Confirmado y guardado en obra {presupuesto}: {tipo} ({estado}, {fecha})."
+        _audit_decision(conn, ref, True, reply, "decision_confirmed")
+        return reply
 
 
 def save_chat_turn(message: str, reply: str, phase: str, proposal_id: str | None = None) -> None:
