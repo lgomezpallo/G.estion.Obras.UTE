@@ -65,6 +65,12 @@ def main() -> int:
             result = db.decide(work_proposal, True)
             if "registrada" not in result:
                 raise RuntimeError("registration_not_confirmed")
+            audit = conn.execute(
+                "SELECT phase,reply FROM go_chat_turns WHERE proposal_id=%s",
+                (work_proposal,),
+            ).fetchall()
+            if len(audit) != 1 or audit[0] != ("decision_confirmed", result):
+                raise RuntimeError("registration_decision_not_in_history")
             row = conn.execute(
                 "SELECT id FROM obras WHERE presupuesto=%s", (budget,)
             ).fetchone()
@@ -84,6 +90,12 @@ def main() -> int:
                 raise RuntimeError("history_not_available")
             if "ya fue resuelta" not in db.decide(movement_proposal, True):
                 raise RuntimeError("duplicate_not_rejected")
+            movement_audit = conn.execute(
+                "SELECT phase FROM go_chat_turns WHERE proposal_id=%s",
+                (movement_proposal,),
+            ).fetchall()
+            if movement_audit != [("decision_confirmed",)]:
+                raise RuntimeError("movement_decision_not_in_history")
             count = conn.execute(
                 "SELECT COUNT(*) FROM movimientos WHERE propuesta_id=%s",
                 (movement_proposal,),
@@ -138,6 +150,8 @@ def main() -> int:
                 ("SELECT EXISTS (SELECT 1 FROM movimientos WHERE propuesta_id=%s)", movement_proposal),
                 ("SELECT EXISTS (SELECT 1 FROM go_adjuntos WHERE id=%s)", attachment_id),
                 ("SELECT EXISTS (SELECT 1 FROM go_adjuntos WHERE id=%s)", discarded_id),
+                ("SELECT EXISTS (SELECT 1 FROM go_chat_turns WHERE proposal_id=%s)", work_proposal),
+                ("SELECT EXISTS (SELECT 1 FROM go_chat_turns WHERE proposal_id=%s)", movement_proposal),
             )
             for query, identifier in checks:
                 if conn.execute(query, (identifier,)).fetchone()[0]:
