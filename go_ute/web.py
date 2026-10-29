@@ -99,20 +99,25 @@ uploadButton.onclick=async()=>{
   bubble(d.reply,"assistant");attachmentInput.value="";
   if(d.phase==="attachment_pending"&&d.attachment_id){
    const actions=document.createElement("div");actions.className="actions";
-   const yes=document.createElement("button");yes.textContent="Guardar adjunto";
+   const suggested=d.analisis?.campos?.presupuesto?.valor;
+   const yes=document.createElement("button");yes.textContent=suggested?"Guardar sin vincular":"Guardar adjunto";
    const no=document.createElement("button");no.className="secondary";no.textContent="Descartar";
-   async function resolve(confirm){
-    yes.disabled=true;no.disabled=true;
+   async function resolve(confirm,presupuesto=null){
+    actions.querySelectorAll("button").forEach(b=>b.disabled=true);
     try{
-     const res=await fetch("/api/attachments/decision",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({attachment_id:d.attachment_id,confirm})});
+     const res=await fetch("/api/attachments/decision",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({attachment_id:d.attachment_id,confirm,presupuesto})});
      const result=await res.json();
      if(!res.ok)throw Error(result.detail||result.reply||"HTTP "+res.status);
      bubble(result.reply,"assistant");
      if(result.phase==="attachment_saved"||result.phase==="attachment_discarded"||result.phase==="attachment_resolved"){actions.remove();}
-     else{yes.disabled=false;no.disabled=false;}
-    }catch(e){status.textContent="No se resolvió el adjunto: "+e.message;yes.disabled=false;no.disabled=false;}
+     else{actions.querySelectorAll("button").forEach(b=>b.disabled=false);}
+    }catch(e){status.textContent="No se resolvió el adjunto: "+e.message;actions.querySelectorAll("button").forEach(b=>b.disabled=false);}
    }
    yes.onclick=()=>resolve(true);no.onclick=()=>resolve(false);
+   if(suggested){
+    const link=document.createElement("button");link.textContent="Vincular a obra "+suggested;
+    link.onclick=()=>resolve(true,suggested);actions.appendChild(link);
+   }
    actions.append(yes,no);messages.appendChild(actions);
   }
   status.textContent="Adjunto recibido; falta confirmación";
