@@ -10,8 +10,12 @@ from contextlib import contextmanager
 import psycopg
 from go_ute import db, flexible
 
+PHASE = 'init'
+
 
 def main():
+    global PHASE
+    PHASE = 'connect'
     conn = psycopg.connect(os.environ["GO_DATABASE_URL"], connect_timeout=5)
     original_connection = db.connection
 
@@ -22,6 +26,7 @@ def main():
     db.connection = shared_connection
     try:
         # La identidad de obra sintética se revierte junto a los eventos.
+        PHASE = 'synthetic_work'
         budget = str(100000 + (uuid.uuid4().int % 900000))
         work = conn.execute(
             "INSERT INTO obras(presupuesto,direccion) VALUES (%s,%s) "
@@ -31,12 +36,14 @@ def main():
         if work is None:
             raise RuntimeError("test_budget_collision")
         name = "prueba_" + uuid.uuid4().hex[:12]
+        PHASE = 'define_type'
         definition = flexible.stage({
             "intent": "define_type", "record_type": name,
             "schema": {"longitud": {"tipo": "numero", "unidad": "m", "obligatorio": True}},
         }, "Definir categoría sintética")
         if flexible.decide(definition["proposal_id"], True)["phase"] != "decision_confirmed":
             raise RuntimeError("definition_failed")
+        PHASE = 'record'
         draft = flexible.stage({
             "intent": "record", "record_type": name, "budget": budget,
             "values": {"longitud": 7},
@@ -49,15 +56,18 @@ def main():
         ).fetchone()
         if not row or row[1] != {"longitud": 7}:
             raise RuntimeError("record_missing")
+        PHASE = 'correction'
         correction = flexible.stage({
             "intent": "correct", "record_type": name, "budget": budget,
             "replaces": str(row[0]), "values": {"longitud": 8},
         }, "Corrección sintética")
         if flexible.decide(correction["proposal_id"], True)["phase"] != "decision_confirmed":
             raise RuntimeError("correction_failed")
+        PHASE = 'query'
         result = flexible.query(name, budget)
         if result["phase"] != "query" or '"longitud": 8' not in result["reply"] or '"longitud": 7' in result["reply"]:
             raise RuntimeError("query_failed")
+        PHASE = 'audit'
         audit = conn.execute(
             "SELECT count(*) FROM go_chat_turns WHERE phase='decision_confirmed' "
             "AND message LIKE 'Confirmar propuesta %' "
@@ -77,8 +87,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
-        # Error deliberadamente genérico: psycopg podría incluir DSN/SQL en la excepción.
-        print("GO_FLEXIBLE_FLOW_ROLLBACK=failed")
+    except Exception as exc:
+        # Sólo etapa enumerada y clase de excepción; nunca mensaje, SQL, DSN ni filas.
+        print("GO_FLEXIBLE_FLOW_ROLLBACK=failed phase=" + PHASE + " kind=" + type(exc).__name__)
         sys.exit(1)
     print("GO_FLEXIBLE_FLOW_ROLLBACK=passed")
