@@ -167,11 +167,13 @@ def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends
             return _record_chat(body.message, {
                 "reply": reply, "phase": "pending", "proposal_id": ref,
             })
-    history = [
-        {"role": x.get("role"), "content": x.get("content")}
-        for x in body.history[-12:]
-        if x.get("role") in ("user", "assistant") and isinstance(x.get("content"), str)
-    ]
+    # El navegador puede perder estado o enviar history arbitrario. El contexto
+    # de diálogo sale sólo de PostgreSQL; nunca se considera registro oficial.
+    try:
+        history = db.read_router_context()
+    except Exception:
+        logger.warning("GO_ROUTER_CONTEXT_READ=failed")
+        history = []
     try:
         result = flexible.interpret(body.message, history)
         return _record_chat(body.message, result)
