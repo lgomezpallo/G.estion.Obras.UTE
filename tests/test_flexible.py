@@ -143,3 +143,63 @@ def test_chat_can_confirm_flexible_proposal_without_router(monkeypatch):
         assert response.json()["phase"] == "decision_confirmed"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_interpreter_context_uses_current_official_events_with_bounded_values(monkeypatch):
+    event_id = uuid.uuid4()
+    long_note = "x" * 240
+    seen_sql = []
+
+    class Result:
+        def __init__(self, rows): self.rows = rows
+        def fetchall(self): return self.rows
+
+    class Conn:
+        def execute(self, sql):
+            seen_sql.append(sql)
+            if "FROM obras ORDER BY" in sql:
+                return Result([("1093", "Rivadavia y Rodríguez Peña")])
+            if "DISTINCT ON (nombre)" in sql:
+                return Result([("medicion", 1, SCHEMA)])
+            if "FROM go_record_events e" in sql:
+                assert "NOT EXISTS" in sql
+                assert "LIMIT 8" in sql
+                return Result([(event_id, "medicion", 1, "1093",
+                                {"metros_traza": 7, "nota": long_note})])
+            raise AssertionError("Unexpected SQL")
+
+    @contextmanager
+    def fake_connection():
+        yield Conn()
+
+    monkeypatch.setattr(db, "connection", fake_connection)
+    payload = json.loads(flexible.context())
+    assert payload["obras"][0]["presupuesto"] == "1093"
+    assert payload["categorias"][0]["nombre"] == "medicion"
+    assert payload["registros_recientes"][0]["id"] == str(event_id)
+    assert payload["registros_recientes"][0]["datos"]["metros_traza"] == 7
+    assert payload["registros_recientes"][0]["datos"]["nota"] == "x" * 160 + "…"
+    assert len(seen_sql) == 3
+    assert not any("go_chat_turns" in sql for sql in seen_sql)
+
+
+def test_interpreter_exposes_official_event_id_for_safe_correction(monkeypatch):
+    event_id = str(uuid.uuid4())
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setattr(flexible, "context", lambda: json.dumps({
+        "obras": [], "categorias": [],
+        "registros_recientes": [{"id": event_id, "tipo": "medicion",
+                                 "presupuesto": "1093", "datos": {"metros_traza": 7}}],
+    }))
+    seen = []
+
+    def fake_answer(messages):
+        seen.append(messages[-1]["content"])
+        return json.dumps({"go_intent": "v1", "intent": "conversation",
+                           "reply": "Confirmame qué medición querés corregir."})
+
+    monkeypatch.setattr(router, "answer", fake_answer)
+    result = flexible.interpret("Quiero corregir la última medición", [])
+    assert result["phase"] == "conversation"
+    assert event_id in seen[0]
+    assert "nunca inventes el UUID" in seen[0]
