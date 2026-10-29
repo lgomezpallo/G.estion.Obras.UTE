@@ -420,3 +420,71 @@ def test_chat_short_confirmation_uses_audited_decision_without_router(monkeypatc
         assert seen == [(ref, True)]
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize("message,budget", [
+    ("Obra 1093: se hormigonó", "1190"),
+    ("Obra 1093 y obra 1190: se hormigonó", "1093"),
+])
+def test_stage_rejects_ambiguous_or_conflicting_work_before_db(monkeypatch, message, budget):
+    monkeypatch.setattr(db, "connection", lambda: (_ for _ in ()).throw(
+        AssertionError("No debe acceder a PostgreSQL ni crear propuestas")))
+    with pytest.raises(flexible.InvalidProposal):
+        flexible.stage({
+            "intent": "record", "record_type": "medicion",
+            "budget": budget, "values": {"metros_traza": 7, "estado": "realizado"},
+        }, message)
+
+
+def test_explicit_work_is_retained_when_model_omits_budget(monkeypatch):
+    inserts = []
+
+    class Result:
+        def fetchone(self):
+            return (1, SCHEMA)
+
+    class Conn:
+        def execute(self, sql, params):
+            if "INSERT INTO go_record_proposals" in sql:
+                inserts.append(params)
+            return Result()
+
+    @contextmanager
+    def fake_connection():
+        yield Conn()
+
+    monkeypatch.setattr(db, "connection", fake_connection)
+    result = flexible.stage({
+        "intent": "record", "record_type": "medicion",
+        "values": {"metros_traza": 7, "estado": "realizado"},
+    }, "En el presupuesto 1093 se midieron siete metros")
+    assert result["phase"] == "flexible_pending"
+    assert len(inserts) == 1
+    assert inserts[0][4] == "1093"
+    assert "presupuesto 1093" in result["reply"]
+
+
+def test_query_model_cannot_change_explicit_work(monkeypatch):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setattr(flexible, "context", lambda message: "{}")
+    monkeypatch.setattr(router, "answer", lambda messages: json.dumps({
+        "go_intent": "v1", "intent": "query", "budget": "1190",
+    }))
+    monkeypatch.setattr(flexible, "query", lambda *args: (_ for _ in ()).throw(
+        AssertionError("No consultar la obra equivocada")))
+    with pytest.raises(flexible.InvalidProposal):
+        flexible.interpret("Mostrame las novedades de obra 1093", [])
+
+
+def test_query_inherits_explicit_work_without_model_guess(monkeypatch):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setattr(flexible, "context", lambda message: "{}")
+    monkeypatch.setattr(router, "answer", lambda messages: json.dumps({
+        "go_intent": "v1", "intent": "query",
+    }))
+    seen = []
+    monkeypatch.setattr(flexible, "query", lambda kind, budget: (
+        seen.append((kind, budget)) or {"phase": "query", "reply": "Consulta oficial"}
+    ))
+    assert flexible.interpret("¿Qué hay registrado en la obra 1093?", [])["phase"] == "query"
+    assert seen == [(None, "1093")]
