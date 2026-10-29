@@ -39,14 +39,15 @@ def main():
         PHASE = 'define_type'
         definition = flexible.stage({
             "intent": "define_type", "record_type": name,
-            "schema": {"longitud": {"tipo": "numero", "unidad": "m", "obligatorio": True}},
+            "schema": {"longitud": {"tipo": "numero", "unidad": "m", "obligatorio": True},
+                       "estado": {"tipo": "texto", "obligatorio": True}},
         }, "Definir categoría sintética")
         if flexible.decide(definition["proposal_id"], True)["phase"] != "decision_confirmed":
             raise RuntimeError("definition_failed")
         PHASE = 'record'
         draft = flexible.stage({
             "intent": "record", "record_type": name, "budget": budget,
-            "values": {"longitud": 7},
+            "values": {"longitud": 7, "estado": "previsto"},
         }, "Novedad sintética")
         PHASE = 'pending_history'
         db.save_chat_turn("Novedad sintética", draft["reply"], "flexible_pending",
@@ -65,9 +66,9 @@ def main():
             "SELECT id,datos FROM go_record_events WHERE propuesta_id=%s",
             (uuid.UUID(draft["proposal_id"]),),
         ).fetchone()
-        if not row or row[1] != {"longitud": 7}:
+        if not row or row[1] != {"longitud": 7, "estado": "previsto"}:
             raise RuntimeError("record_missing")
-        PHASE = 'correction'
+        PHASE = 'partial_correction'
         correction = flexible.stage({
             "intent": "correct", "record_type": name, "budget": budget,
             "replaces": str(row[0]), "values": {"longitud": 8},
@@ -76,7 +77,8 @@ def main():
             raise RuntimeError("correction_failed")
         PHASE = 'query'
         result = flexible.query(name, budget)
-        if result["phase"] != "query" or '"longitud": 8' not in result["reply"] or '"longitud": 7' in result["reply"]:
+        if (result["phase"] != "query" or '"longitud": 8' not in result["reply"]
+                or '"longitud": 7' in result["reply"] or '"estado": "previsto"' not in result["reply"]):
             raise RuntimeError("query_failed")
         PHASE = 'audit'
         audit = conn.execute(

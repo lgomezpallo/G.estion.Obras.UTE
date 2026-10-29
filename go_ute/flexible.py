@@ -215,12 +215,36 @@ def stage(obj: dict, message: str) -> dict:
             if not current:
                 raise InvalidProposal("Primero hay que definir y confirmar esa categoría.")
             version, schema = current
-            data = _values(data, schema)
             if action == "correct":
                 try:
                     replaces = uuid.UUID(obj.get("replaces", ""))
                 except (ValueError, TypeError, AttributeError) as exc:
                     raise InvalidProposal("Falta identificar el registro a corregir.") from exc
+                # Una corrección es un parche sobre un evento oficial vigente,
+                # nunca una reescritura con campos ausentes inventados por la IA.
+                original = conn.execute(
+                    "SELECT e.tipo,e.version,o.presupuesto,e.datos "
+                    "FROM go_record_events e LEFT JOIN obras o ON o.id=e.obra_id "
+                    "WHERE e.id=%s AND NOT EXISTS "
+                    "(SELECT 1 FROM go_record_events n WHERE n.reemplaza=e.id)",
+                    (replaces,),
+                ).fetchone()
+                if not original:
+                    raise InvalidProposal("Registro inexistente o ya corregido; no se preparó una corrección.")
+                original_type, original_version, original_budget, original_values = original
+                if original_type != name or original_version != version:
+                    raise InvalidProposal("La categoría o su versión no coincide con el registro original.")
+                if budget is not None and budget != original_budget:
+                    raise InvalidProposal("La obra indicada no coincide con el registro original.")
+                budget = original_budget  # Conserva la obra aunque el usuario no repita su número.
+                if not isinstance(data, dict) or not data or set(data) - set(schema):
+                    raise InvalidProposal("La corrección debe indicar atributos existentes.")
+                if not isinstance(original_values, dict):
+                    raise InvalidProposal("Registro original inválido.")
+                _values(data, {key: schema[key] for key in data})
+                data = _values({**original_values, **data}, schema)
+            else:
+                data = _values(data, schema)
     ref = uuid.uuid4()
     with db.connection() as conn:
         conn.execute(
