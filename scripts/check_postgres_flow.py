@@ -94,7 +94,7 @@ def main() -> int:
             stage = "attachments"
             # Misma conexión/transacción que el chat: nada queda persistido.
             # Nunca se imprimen nombres, contenidos, hashes ni identificadores.
-            pdf = b"%PDF-1.7\\nprivate fixture"
+            pdf = b"%PDF-1.7\nprivate fixture"
             pending_attachment = attachments.stage(pdf, "permiso.pdf")
             attachment_id = pending_attachment["id"]
             pending_row = conn.execute(
@@ -116,7 +116,7 @@ def main() -> int:
                 raise RuntimeError("attachment_duplicate_not_rejected")
 
             discarded_attachment = attachments.stage(
-                b"\\x89PNG\\r\\n\\x1a\\nprivate fixture", "foto.png"
+                b"\x89PNG\r\n\x1a\nprivate fixture", "foto.png"
             )
             discarded_id = discarded_attachment["id"]
             if attachments.decide(discarded_id, False).get("phase") != "attachment_discarded":
