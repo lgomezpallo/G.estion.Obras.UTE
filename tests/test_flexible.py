@@ -102,6 +102,9 @@ def test_confirmation_creates_versioned_event_and_audit_atomically(monkeypatch):
     assert result["phase"] == "decision_confirmed"
     assert len([sql for sql, _ in statements if "INSERT INTO go_record_events" in sql]) == 1
     assert len([sql for sql, _ in statements if "INSERT INTO go_chat_turns" in sql]) == 1
+    audit = [(sql, params) for sql, params in statements if "INSERT INTO go_chat_turns" in sql][0]
+    assert "flexible_proposal_id" in audit[0]
+    assert isinstance(audit[1][-1], uuid.UUID)
 
 
 def test_query_uses_official_events_not_chat_history(monkeypatch):
