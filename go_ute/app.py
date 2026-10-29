@@ -1,5 +1,6 @@
 """Servidor G.O. con sesiones WebAuthn y persistencia independiente."""
 import logging
+import os
 
 logger = logging.getLogger(__name__)
 from fastapi import FastAPI, Depends, HTTPException, Request, Header
@@ -11,7 +12,7 @@ from .workflow import detect_note, detect_work_registration
 from .queries import work_query, answer_work_query
 from .auth import require_operator, verify_origin, new_session
 from . import passkeys
-from . import db, router, attachments
+from . import db, router, attachments, flexible
 from .readiness import inspect_configuration, inspect_database
 
 app = FastAPI(title="Gestión de Obras UTE", docs_url=None, redoc_url=None)
@@ -102,7 +103,8 @@ def session(authorized=Depends(require_operator)):
 def _record_chat(message: str, result: dict) -> dict:
     """Conversation history is not the official works ledger."""
     try:
-        db.save_chat_turn(message, result["reply"], result["phase"], result.get("proposal_id"))
+        db.save_chat_turn(message, result["reply"], result["phase"],
+                          None if result["phase"] == "flexible_pending" else result.get("proposal_id"))
         result["history_saved"] = True
     except Exception:
         # Do not log message, response, SQL, DSN or credential details.
@@ -123,45 +125,60 @@ def chat_history(authorized=Depends(require_operator)):
 
 @app.post("/api/chat")
 def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends(verify_origin)):
-    budget = work_query(body.message)
-    if budget:
+    request_decision = flexible.decision_from_message(body.message)
+    if request_decision:
         try:
-            with db.connection() as conn:
-                reply = answer_work_query(conn, budget)
-            return _record_chat(body.message, {"reply": reply, "phase": "query"})
+            return flexible.decide(*request_decision)
         except Exception:
+            logger.warning("GO_FLEXIBLE_DECISION=failed")
+            return {"phase": "database_unavailable", "reply": "No pude confirmar en PostgreSQL; verificá antes de reintentar."}
+    # En modo IA, todas las novedades y consultas pasan por el motor genérico.
+    # El reconocedor anterior sólo queda como alternativa local sin Router.
+    if os.getenv("GO_ROUTER_ENABLED") != "1":
+        budget = work_query(body.message)
+        if budget:
+            try:
+                with db.connection() as conn:
+                    reply = answer_work_query(conn, budget)
+                return _record_chat(body.message, {"reply": reply, "phase": "query"})
+            except Exception:
+                return _record_chat(body.message, {
+                    "reply": "No pude consultar PostgreSQL. No voy a inventar un historial.",
+                    "phase": "database_unavailable",
+                })
+        candidate = detect_work_registration(body.message) or detect_note(body.message)
+        if candidate:
+            try:
+                ref = db.propose(candidate)
+            except Exception:
+                return _record_chat(body.message, {
+                    "reply": "No pude guardar la propuesta. No hay cambios en los registros.",
+                    "phase": "database_unavailable",
+                })
+            if candidate["tipo"] == "alta_obra":
+                reply = (f"Propongo dar de alta la obra {candidate['presupuesto']} "
+                         f"en {candidate['descripcion']}. Confirmá o descartá. "
+                         "La obra todavía no fue registrada.")
+            else:
+                reply = (f"Propongo registrar para obra {candidate['presupuesto']}: "
+                         f"{candidate['tipo']} ({candidate['estado']}, {candidate['fecha']}). "
+                         f"Identificador: {ref}. Todavía no hay cambios.")
             return _record_chat(body.message, {
-                "reply": "No pude consultar PostgreSQL. No voy a inventar un historial.",
-                "phase": "database_unavailable",
+                "reply": reply, "phase": "pending", "proposal_id": ref,
             })
-    candidate = detect_work_registration(body.message) or detect_note(body.message)
-    if candidate:
-        try:
-            ref = db.propose(candidate)
-        except Exception:
-            return _record_chat(body.message, {
-                "reply": "No pude guardar la propuesta. No hay cambios en los registros.",
-                "phase": "database_unavailable",
-            })
-        if candidate["tipo"] == "alta_obra":
-            reply = (f"Propongo dar de alta la obra {candidate['presupuesto']} "
-                     f"en {candidate['descripcion']}. Confirmá o descartá. "
-                     "La obra todavía no fue registrada.")
-        else:
-            reply = (f"Propongo registrar para obra {candidate['presupuesto']}: "
-                     f"{candidate['tipo']} ({candidate['estado']}, {candidate['fecha']}). "
-                     f"Identificador: {ref}. Todavía no hay cambios.")
-        return _record_chat(body.message, {
-            "reply": reply, "phase": "pending", "proposal_id": ref,
-        })
     history = [
         {"role": x.get("role"), "content": x.get("content")}
         for x in body.history[-12:]
         if x.get("role") in ("user", "assistant") and isinstance(x.get("content"), str)
     ]
     try:
-        reply = router.answer(history + [{"role": "user", "content": body.message}])
-        return _record_chat(body.message, {"reply": reply, "phase": "conversation"})
+        result = flexible.interpret(body.message, history)
+        return _record_chat(body.message, result)
+    except flexible.InvalidProposal:
+        return _record_chat(body.message, {
+            "reply": "Necesito aclarar la categoría, los datos o la obra antes de proponer cambios. No se modificaron registros.",
+            "phase": "needs_clarification",
+        })
     except router.RouterUnavailable as exc:
         reason = str(exc)
         safe_reason = reason if reason in (
@@ -183,6 +200,12 @@ def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends
             reply = "El Router no está disponible. No se modificaron datos."
             phase = "router_unavailable"
         return _record_chat(body.message, {"reply": reply, "phase": phase})
+    except Exception:
+        logger.warning("GO_FLEXIBLE_INTERPRETATION=failed")
+        return _record_chat(body.message, {
+            "reply": "No pude consultar PostgreSQL o interpretar la respuesta. No se modificaron registros.",
+            "phase": "database_unavailable",
+        })
 
 
 @app.post("/api/proposals/decision")

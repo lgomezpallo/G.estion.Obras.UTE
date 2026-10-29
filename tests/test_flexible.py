@@ -1,0 +1,142 @@
+"""Pruebas sin inferencias externas ni datos laborales precargados."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import json
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+
+from go_ute import db, flexible, router
+from go_ute.app import app
+from go_ute.auth import require_operator, verify_origin
+
+SCHEMA = {"metros_traza": {"tipo": "numero", "unidad": "m", "obligatorio": True},
+          "estado": {"tipo": "texto", "obligatorio": True}}
+
+
+def test_schema_is_generic_and_rejects_unsafe_values():
+    assert flexible._schema(SCHEMA) == SCHEMA
+    with pytest.raises(flexible.InvalidProposal):
+        flexible._schema({"x;DROP TABLE obras": {"tipo": "texto"}})
+    with pytest.raises(flexible.InvalidProposal):
+        flexible._values({"metros_traza": True, "estado": "previsto"}, SCHEMA)
+    with pytest.raises(flexible.InvalidProposal):
+        flexible._values({"metros_traza": 7}, SCHEMA)
+    assert flexible._values({"metros_traza": 7, "estado": "realizado"}, SCHEMA)["metros_traza"] == 7
+
+
+def test_confirmation_is_explicit_uuid_not_implicit_agreement():
+    ref = str(uuid.uuid4())
+    assert flexible.decision_from_message("Confirmo propuesta " + ref) == (ref, True)
+    assert flexible.decision_from_message("Descarto propuesta " + ref) == (ref, False)
+    assert flexible.decision_from_message("dale") is None
+    assert flexible.decision_from_message("confirmo todo") is None
+
+
+def test_router_is_not_called_or_db_read_when_gate_disabled(monkeypatch):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "0")
+    monkeypatch.setattr(flexible, "context", lambda: (_ for _ in ()).throw(AssertionError("No DB")))
+    monkeypatch.setattr(router, "answer", lambda *a: (_ for _ in ()).throw(AssertionError("No inference")))
+    with pytest.raises(router.RouterUnavailable):
+        flexible.interpret("Hola", [])
+
+
+def test_model_proposes_new_category_but_never_commits_it(monkeypatch):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setattr(flexible, "context", lambda: '{"obras":[],"categorias":[]}')
+    payload = {"go_intent": "v1", "intent": "define_type", "record_type": "medicion",
+               "schema": SCHEMA}
+    monkeypatch.setattr(router, "answer", lambda messages: json.dumps(payload))
+    seen = []
+    monkeypatch.setattr(flexible, "stage", lambda data, text: (
+        seen.append((data, text)) or {"phase": "flexible_pending", "reply": "Confirmar"}
+    ))
+    result = flexible.interpret("Quiero registrar mediciones", [])
+    assert result["phase"] == "flexible_pending"
+    assert seen[0][0] == payload
+
+
+def test_stage_only_inserts_proposal_not_official_record(monkeypatch):
+    statements = []
+    class Result:
+        def fetchone(self): return (1, SCHEMA)
+    class Conn:
+        def execute(self, sql, params):
+            statements.append((sql, params))
+            return Result()
+    @contextmanager
+    def fake_connection():
+        yield Conn()
+    monkeypatch.setattr(db, "connection", fake_connection)
+    result = flexible.stage(
+        {"intent": "record", "record_type": "medicion", "budget": "1093",
+         "values": {"metros_traza": 7, "estado": "realizado"}},
+        "Se midieron 7 metros de traza en obra 1093",
+    )
+    assert result["phase"] == "flexible_pending"
+    assert uuid.UUID(result["proposal_id"])
+    assert len([sql for sql, _ in statements if "INSERT INTO go_record_proposals" in sql]) == 1
+    assert not any("INSERT INTO go_record_events" in sql for sql, _ in statements)
+
+
+def test_confirmation_creates_versioned_event_and_audit_atomically(monkeypatch):
+    statements = []
+    proposal = ("record", "medicion", 1, "1093",
+                {"metros_traza": 7, "estado": "realizado"}, None, "pendiente")
+    class Result:
+        def __init__(self, row=None): self.row = row
+        def fetchone(self): return self.row
+    class Conn:
+        def execute(self, sql, params):
+            statements.append((sql, params))
+            if "FROM go_record_proposals WHERE" in sql: return Result(proposal)
+            if "FROM go_record_types WHERE" in sql: return Result((1, SCHEMA))
+            if "SELECT id FROM obras" in sql: return Result((uuid.uuid4(),))
+            return Result()
+    @contextmanager
+    def fake_connection():
+        yield Conn()
+    monkeypatch.setattr(db, "connection", fake_connection)
+    result = flexible.decide(str(uuid.uuid4()), True)
+    assert result["phase"] == "decision_confirmed"
+    assert len([sql for sql, _ in statements if "INSERT INTO go_record_events" in sql]) == 1
+    assert len([sql for sql, _ in statements if "INSERT INTO go_chat_turns" in sql]) == 1
+
+
+def test_query_uses_official_events_not_chat_history(monkeypatch):
+    ref = uuid.uuid4()
+    class Result:
+        def fetchall(self):
+            return [(ref, "medicion", 1, "1093", {"metros_traza": 7},
+                     datetime(2026, 10, 29, tzinfo=timezone.utc))]
+    class Conn:
+        def execute(self, sql, params):
+            assert "go_record_events" in sql
+            assert "go_chat_turns" not in sql
+            assert params == ("medicion", "medicion", "1093", "1093")
+            return Result()
+    @contextmanager
+    def fake_connection():
+        yield Conn()
+    monkeypatch.setattr(db, "connection", fake_connection)
+    result = flexible.query("medicion", "1093")
+    assert result["phase"] == "query"
+    assert str(ref) in result["reply"]
+    assert '"metros_traza": 7' in result["reply"]
+
+
+def test_chat_can_confirm_flexible_proposal_without_router(monkeypatch):
+    ref = str(uuid.uuid4())
+    monkeypatch.setattr(flexible, "decide", lambda identifier, confirm: {
+        "phase": "decision_confirmed", "reply": "Confirmado en PostgreSQL."
+    } if (identifier, confirm) == (ref, True) else None)
+    monkeypatch.setattr(router, "answer", lambda *a: (_ for _ in ()).throw(AssertionError("No Router")))
+    app.dependency_overrides[require_operator] = lambda: True
+    app.dependency_overrides[verify_origin] = lambda: True
+    try:
+        response = TestClient(app).post("/api/chat", json={"message": "Confirmo propuesta " + ref})
+        assert response.status_code == 200
+        assert response.json()["phase"] == "decision_confirmed"
+    finally:
+        app.dependency_overrides.clear()

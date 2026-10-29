@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from fastapi.testclient import TestClient
 from go_ute.app import app
 from go_ute.auth import require_operator, verify_origin
-from go_ute import db, router
+from go_ute import db, router, flexible
 
 client = TestClient(app)
 
@@ -15,6 +15,8 @@ def test_chat_history_requires_passkey_session():
 
 def test_chat_turn_saved_after_simulated_router_reply(monkeypatch):
     saved = []
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setattr(flexible, "context", lambda: "{}")
     monkeypatch.setattr(router, "answer", lambda messages: "Respuesta simulada, sin proveedor")
     monkeypatch.setattr(db, "save_chat_turn", lambda *args: saved.append(args))
     app.dependency_overrides[require_operator] = lambda: True
@@ -31,6 +33,8 @@ def test_chat_turn_saved_after_simulated_router_reply(monkeypatch):
 
 
 def test_history_write_failure_never_claims_persistence(monkeypatch, caplog):
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "1")
+    monkeypatch.setattr(flexible, "context", lambda: "{}")
     monkeypatch.setattr(router, "answer", lambda messages: "Respuesta simulada")
     def failed_write(*args):
         raise RuntimeError("PRIVATE_DATABASE_DSN_MUST_NOT_APPEAR")
