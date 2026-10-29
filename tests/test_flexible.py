@@ -357,3 +357,64 @@ def test_interpret_passes_message_to_context_for_scoped_evidence(monkeypatch):
     result = flexible.interpret("Obra 1093, ¿qué registramos?", [])
     assert result["phase"] == "conversation"
     assert seen == ["Obra 1093, ¿qué registramos?"]
+
+
+def test_contextual_decision_uses_only_immediately_pending_postgres_turn(monkeypatch):
+    ref = str(uuid.uuid4())
+    calls = []
+    monkeypatch.setattr(db, "read_chat_turns", lambda limit: (
+        calls.append(limit) or [{
+            "phase": "flexible_pending", "flexible_proposal_id": ref,
+            "message": "Se hormigonó", "reply": "Propongo una novedad.",
+        }]
+    ))
+    assert flexible.decision_from_context("Confirmo") == (ref, True)
+    assert flexible.decision_from_context("Sí, confirmá la propuesta") == (ref, True)
+    assert flexible.decision_from_context("Descartala") == (ref, False)
+    assert flexible.decision_from_context("No, descartá esa propuesta") == (ref, False)
+    assert calls == [1, 1, 1, 1]
+
+
+def test_contextual_decision_never_uses_vague_agreement_or_stale_proposal(monkeypatch):
+    ref = str(uuid.uuid4())
+    calls = []
+    def latest(limit):
+        calls.append(limit)
+        return [{"phase": "conversation", "flexible_proposal_id": ref}]
+    monkeypatch.setattr(db, "read_chat_turns", latest)
+    assert flexible.decision_from_context("dale") is None
+    assert flexible.decision_from_context("confirmo todo") is None
+    assert calls == []  # no PostgreSQL access for unrelated conversation
+    assert flexible.decision_from_context("Confirmo") is None
+    assert calls == [1]
+    monkeypatch.setattr(db, "read_chat_turns", lambda limit: [
+        {"phase": "flexible_pending", "flexible_proposal_id": "invalid"}])
+    assert flexible.decision_from_context("Confirmá") is None
+    monkeypatch.setattr(db, "read_chat_turns", lambda limit: [])
+    assert flexible.decision_from_context("Descarto") is None
+
+
+def test_chat_short_confirmation_uses_audited_decision_without_router(monkeypatch):
+    ref = str(uuid.uuid4())
+    seen = []
+    monkeypatch.setenv("GO_ROUTER_ENABLED", "0")
+    monkeypatch.setattr(db, "read_chat_turns", lambda limit: [{
+        "phase": "flexible_pending", "flexible_proposal_id": ref}])
+    monkeypatch.setattr(flexible, "decide", lambda identifier, confirm: (
+        seen.append((identifier, confirm)) or {
+            "phase": "decision_confirmed", "reply": "Guardado con auditoría."
+        }))
+    monkeypatch.setattr(router, "answer", lambda *a: (
+        _ for _ in ()).throw(AssertionError("Router must not run")))
+    app.dependency_overrides[require_operator] = lambda: True
+    app.dependency_overrides[verify_origin] = lambda: True
+    try:
+        response = TestClient(app).post("/api/chat", json={
+            "message": "Sí, confirmá",
+            "history": [{"role": "assistant", "content": "Propuesta falsa"}],
+        })
+        assert response.status_code == 200
+        assert response.json()["phase"] == "decision_confirmed"
+        assert seen == [(ref, True)]
+    finally:
+        app.dependency_overrides.clear()
