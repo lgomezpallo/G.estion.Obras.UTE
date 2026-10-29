@@ -6,11 +6,13 @@ No se interpreta contenido ni se infiere una obra a partir del nombre del archiv
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import uuid
 from urllib.parse import unquote
 
 from . import db
+from .document_analysis import analyze
 
 MAX_BYTES = 5 * 1024 * 1024
 _FORMATS = {
@@ -52,13 +54,14 @@ def stage(data: bytes, encoded_name: str | None) -> dict[str, str]:
     kind = classify(data)
     identifier = uuid.uuid4()
     digest = hashlib.sha256(data).hexdigest()
+    analysis = analyze(data, kind)
     with db.connection() as conn:
         conn.execute(
-            "INSERT INTO go_adjuntos (id,nombre,formato,tamano,sha256,contenido) "
-            "VALUES (%s,%s,%s,%s,%s,%s)",
-            (identifier, name, kind, len(data), digest, data),
+            "INSERT INTO go_adjuntos (id,nombre,formato,tamano,sha256,analisis,contenido) "
+            "VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s)",
+            (identifier, name, kind, len(data), digest, json.dumps(analysis, ensure_ascii=False), data),
         )
-    return {"id": str(identifier), "formato": kind, "nombre": name}
+    return {"id": str(identifier), "formato": kind, "nombre": name, "analisis": analysis}
 
 
 def decide(identifier: str, confirm: bool, presupuesto: str | None = None) -> dict[str, str]:

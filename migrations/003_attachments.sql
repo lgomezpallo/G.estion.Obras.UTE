@@ -13,5 +13,7 @@ CREATE TABLE IF NOT EXISTS go_adjuntos (
   creado TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (estado <> 'descartado' OR contenido IS NULL)
 );
+-- Metadatos versionados, sin nuevas tablas ni guardar hechos automáticamente.
+ALTER TABLE go_adjuntos ADD COLUMN IF NOT EXISTS analisis JSONB NOT NULL DEFAULT '{}'::jsonb;
 CREATE INDEX IF NOT EXISTS go_adjuntos_estado_creado ON go_adjuntos(estado, creado DESC);
 COMMIT;
