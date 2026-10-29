@@ -11,7 +11,7 @@ from .workflow import detect_note, detect_work_registration
 from .queries import work_query, answer_work_query
 from .auth import require_operator, verify_origin, new_session
 from . import passkeys
-from . import db, router, attachments
+from . import db, router, attachments, flexible
 from .readiness import inspect_configuration, inspect_database
 
 app = FastAPI(title="Gestión de Obras UTE", docs_url=None, redoc_url=None)
@@ -102,7 +102,7 @@ def session(authorized=Depends(require_operator)):
 def _record_chat(message: str, result: dict) -> dict:
     """Conversation history is not the official works ledger."""
     try:
-        db.save_chat_turn(message, result["reply"], result["phase"], result.get("proposal_id"))
+        db.save_chat_turn(message, result["reply"], result["phase"],\n                          None if result["phase"] == "flexible_pending" else result.get("proposal_id"))
         result["history_saved"] = True
     except Exception:
         # Do not log message, response, SQL, DSN or credential details.
@@ -183,6 +183,12 @@ def chat(body: ChatMessage, authorized=Depends(require_operator), origin=Depends
             reply = "El Router no está disponible. No se modificaron datos."
             phase = "router_unavailable"
         return _record_chat(body.message, {"reply": reply, "phase": phase})
+    except Exception:
+        logger.warning("GO_FLEXIBLE_INTERPRETATION=failed")
+        return _record_chat(body.message, {
+            "reply": "No pude consultar PostgreSQL o interpretar la respuesta. No se modificaron registros.",
+            "phase": "database_unavailable",
+        })
 
 
 @app.post("/api/proposals/decision")
