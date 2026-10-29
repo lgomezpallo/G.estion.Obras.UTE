@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import uuid
 from datetime import date
@@ -129,6 +130,8 @@ def context() -> str:
 
 def interpret(message: str, history: list[dict]) -> dict:
     """Una sola inferencia Router, siempre tras su gate económico."""
+    if os.getenv("GO_ROUTER_ENABLED") != "1":
+        raise router.RouterUnavailable("router_pending_validation")
     instructions = (
         "Interpretá el mensaje laboral siguiente con la información oficial de contexto. "
         "Devolvé SOLO un objeto JSON válido, sin markdown, con go_intent='v1'. "
