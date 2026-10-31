@@ -83,7 +83,8 @@ def test_stage_only_inserts_proposal_not_official_record(monkeypatch):
 def test_confirmation_creates_versioned_event_and_audit_atomically(monkeypatch):
     statements = []
     proposal = ("record", "medicion", 1, "1093",
-                {"metros_traza": 7, "estado": "realizado"}, None, "pendiente")
+                {"metros_traza": 7, "estado": "realizado"}, None, "pendiente",
+                None, None)
     class Result:
         def __init__(self, row=None): self.row = row
         def fetchone(self): return self.row
