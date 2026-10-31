@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lgomezpallo/I.achat.Full
-          ref: f900802598b3ad563e03a24b5403b9a451d4dec8
+          ref: 65b1cb3dd32fe6502eb91b0e095c53042fe936a6
           path: iachat-source
           persist-credentials: false
       - uses: actions/setup-python@v5
