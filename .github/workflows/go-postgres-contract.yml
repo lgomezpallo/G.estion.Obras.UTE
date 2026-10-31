@@ -2,11 +2,11 @@ name: G.O. contrato real PostgreSQL (aislado)
 on:
   push:
     branches: [ci/go-postgres-contract-20261031]
-    paths: [.github/workflows/go-postgres-contract.yml]
+    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py]
   workflow_dispatch:
   pull_request:
     branches: [main]
-    paths: [.github/workflows/go-postgres-contract.yml]
+    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py]
 permissions:
   contents: read
 jobs:
