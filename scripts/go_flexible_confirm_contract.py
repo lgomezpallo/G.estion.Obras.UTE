@@ -7,6 +7,7 @@ never runs against a non-local/non-contract database.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from urllib.parse import urlparse
 
 import psycopg
@@ -41,6 +42,17 @@ def main() -> None:
     with psycopg.connect(os.environ["GO_DATABASE_URL"]) as conn:
         before_events = _count(conn, "go_record_events")
         assert before_events == 3, "HTTP chat must first confirm one additional event"
+        # The additive migration must be safely re-runnable after a backup,
+        # preserving every existing proposal and event in the disposable DB.
+        before_proposals = _count(conn, "go_record_proposals")
+        conn.execute(Path("migrations/007_flexible_actor_scope.sql").read_text(encoding="utf-8"))
+        assert _count(conn, "go_record_events") == before_events
+        assert _count(conn, "go_record_proposals") == before_proposals
+        assert conn.execute(
+            "SELECT COUNT(*) FROM information_schema.columns "
+            "WHERE table_name='go_record_proposals' "
+            "AND column_name IN ('creado_por','origen_conversacion','decidido_por')"
+        ).fetchone()[0] == 3
 
     # An interpreted candidate is data only: staging never writes official events.
     pending = flexible.stage(
