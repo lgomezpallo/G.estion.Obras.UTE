@@ -19,3 +19,18 @@ jobs:
     steps:
       - name: Verificar si la rama está autorizada por el entorno
         run: echo GO_PROTECTED_ENV_CONTROL=passed_no_secrets_no_oracle
+  oracle-ssh-readonly:
+    needs: environment-control
+    runs-on: ubuntu-latest
+    environment: oracle-production
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Comprobar SSH a Oracle sin cambiar servicios ni BD
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: bash scripts/diagnose_oracle.sh
