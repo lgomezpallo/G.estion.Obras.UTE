@@ -247,6 +247,8 @@ def interpret(message: str, history: list[dict]) -> dict:
         "Devolvé SOLO un objeto JSON válido, sin markdown, con go_intent='v1'. "
         "intent: conversation|query|define_type|record|correct. "
         "conversation requiere reply (texto); query admite record_type y budget; "
+        "si el usuario compara varias obras explícitas, usá query: el servidor "
+        "consultará todas las obras citadas sin elegir una arbitrariamente; "
         "define_type requiere record_type y schema (mapa de atributos con tipo "
         "texto|numero|booleano|fecha, unidad opcional, obligatorio booleano); "
         "record requiere record_type, budget opcional y values (mapa); "
@@ -281,6 +283,11 @@ def interpret(message: str, history: list[dict]) -> dict:
             raise InvalidProposal("Respuesta conversacional inválida.")
         return {"phase": "conversation", "reply": reply}
     if intent == "query":
+        # Consultas comparativas admiten varias obras mencionadas explícitamente.
+        # Para novedades/correcciones sigue prohibida la selección arbitraria.
+        mentioned = sorted(set(_WORK_REF.findall(message)))
+        if len(mentioned) > 1:
+            return query_many(obj.get("record_type"), mentioned)
         return query(obj.get("record_type"), _checked_budget(message, obj.get("budget")))
     if intent in ("define_type", "record", "correct"):
         return stage(obj, message)
@@ -446,3 +453,42 @@ def query(record_type: object, budget: object) -> dict:
         for i, t, v, p, d, c in rows
     ]
     return {"phase": "query", "reply": "Registros oficiales (máximo 30): " + _json(items)}
+
+
+def query_many(record_type: object, budgets: list[str]) -> dict:
+    """Cruza registros confirmados de varias obras citadas, sin inferir asociaciones.
+
+    La selección de obras viene del texto del operador, no del modelo. Devuelve
+    hasta doce eventos vigentes por obra y marca obras sin registros.
+    """
+    name = _name(record_type) if record_type is not None else None
+    selected = sorted({_budget(value) for value in budgets})
+    if not 2 <= len(selected) <= 8 or None in selected:
+        raise InvalidProposal("Indicá entre dos y ocho presupuestos válidos para comparar.")
+    with db.connection() as conn:
+        rows = conn.execute(
+            "WITH vigentes AS ("
+            "SELECT e.id,e.tipo,e.version,o.presupuesto,e.datos,e.creado,"
+            "ROW_NUMBER() OVER (PARTITION BY o.presupuesto "
+            "ORDER BY e.creado DESC,e.id DESC) AS posicion "
+            "FROM go_record_events e JOIN obras o ON o.id=e.obra_id "
+            "WHERE o.presupuesto=ANY(%s::text[]) "
+            "AND (%s::text IS NULL OR e.tipo=%s) "
+            "AND NOT EXISTS (SELECT 1 FROM go_record_events n WHERE n.reemplaza=e.id)"
+            ") SELECT id,tipo,version,presupuesto,datos,creado "
+            "FROM vigentes WHERE posicion<=12 "
+            "ORDER BY presupuesto,creado DESC,id DESC",
+            (selected, name, name),
+        ).fetchall()
+    grouped = {budget: [] for budget in selected}
+    for identifier, kind, version, budget, values, created in rows:
+        grouped[budget].append({
+            "id": str(identifier), "tipo": kind, "version": version,
+            "datos": values, "fecha_registro": created.isoformat(),
+        })
+    return {
+        "phase": "query",
+        "reply": "Comparación de registros oficiales confirmados "
+                 "(máximo 12 vigentes por obra; [] significa sin registros): "
+                 + _json(grouped),
+    }
