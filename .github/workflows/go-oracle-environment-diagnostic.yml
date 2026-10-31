@@ -1,0 +1,21 @@
+name: G.O. entorno protegido — diagnóstico sin secretos
+on:
+  push:
+    branches: [ci/go-postgres-contract-20261031]
+    paths: [.github/workflows/go-oracle-environment-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  runner-control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verificar runner de esta rama sin credenciales
+        run: echo GO_RUNNER_CONTROL=passed
+  environment-control:
+    runs-on: ubuntu-latest
+    environment: oracle-production
+    timeout-minutes: 2
+    steps:
+      - name: Verificar si la rama está autorizada por el entorno
+        run: echo GO_PROTECTED_ENV_CONTROL=passed_no_secrets_no_oracle
