@@ -44,3 +44,25 @@ jobs:
       - run: python -m pip install -e ./iachat-source
       - name: Validate real SQL plus HTTP chat, context, sessions and simulated Router
         run: python iachat-source/scripts/go_http_postgres_e2e.py
+
+  public-live-readonly:
+    # Independent of Oracle SSH secrets and the private PostgreSQL schema.
+    # GET requests only: never login, mutate, import or send user work data.
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public G.O. health and reject anonymous work access
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='https://go-ute.duckdns.org'
+          health="$(curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 15 --retry 2 "$base/health")"
+          python3 -c 'import json,sys; x=json.loads(sys.argv[1]); assert x.get("ok") is True and x.get("service") == "go-ute", "unexpected public service"' "$health"
+          for path in /api/session /api/readiness /api/chat/history; do
+            status="$(curl --proto '=https' --tlsv1.2 --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 "$base$path")"
+            if test "$status" != 401; then
+              echo "::error::Anonymous GET $path returned HTTP $status (expected 401)"
+              exit 1
+            fi
+          done
+          echo 'GO_PUBLIC_READONLY_SMOKE=passed_existing_deployment_no_sha_no_inference'
