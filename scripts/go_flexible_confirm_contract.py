@@ -102,6 +102,46 @@ def main() -> None:
             (discarded["proposal_id"],),
         ).fetchone() == ("descartada",)
 
+    # Real DB-level isolation: the proposal belongs to one authenticated
+    # labor user AND one server-owned conversation, not merely a UUID.
+    actor, convo = "g_ci_operator_a", "ci-work-conversation-a"
+    scoped = flexible.stage(
+        {"intent": "record", "record_type": "medicion",
+         "budget": "1093", "values": {"horas": 17}},
+        "Registrá 17 horas en obra 1093",
+        actor=actor, conversation_id=convo,
+    )
+    scoped_id = scoped["proposal_id"]
+    with psycopg.connect(os.environ["GO_DATABASE_URL"]) as conn:
+        assert conn.execute(
+            "SELECT creado_por,origen_conversacion,decidido_por,situacion "
+            "FROM go_record_proposals WHERE id=%s", (scoped_id,),
+        ).fetchone() == (actor, convo, None, "pendiente")
+    count_before_scope = None
+    with psycopg.connect(os.environ["GO_DATABASE_URL"]) as conn:
+        count_before_scope = _count(conn, "go_record_events")
+    assert flexible.decide(scoped_id, True)["phase"] == "unauthorized"
+    assert flexible.decide(scoped_id, True, actor="g_ci_operator_b",
+                           conversation_id=convo)["phase"] == "unauthorized"
+    assert flexible.decide(scoped_id, True, actor=actor,
+                           conversation_id="ci-other-conversation")["phase"] == "unauthorized"
+    with psycopg.connect(os.environ["GO_DATABASE_URL"]) as conn:
+        assert _count(conn, "go_record_events") == count_before_scope
+        assert conn.execute(
+            "SELECT situacion,decidido_por FROM go_record_proposals WHERE id=%s",
+            (scoped_id,),
+        ).fetchone() == ("pendiente", None)
+    assert flexible.decide(scoped_id, True, actor=actor,
+                           conversation_id=convo)["phase"] == "decision_confirmed"
+    with psycopg.connect(os.environ["GO_DATABASE_URL"]) as conn:
+        assert _count(conn, "go_record_events") == count_before_scope + 1
+        assert conn.execute(
+            "SELECT situacion,decidido_por FROM go_record_proposals WHERE id=%s",
+            (scoped_id,),
+        ).fetchone() == ("confirmada", actor)
+    assert flexible.decide(scoped_id, True, actor=actor,
+                           conversation_id=convo)["phase"] == "resolved"
+
     # Explicit operator identity beats any budget suggested by a model.
     try:
         flexible.stage(
