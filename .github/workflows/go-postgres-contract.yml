@@ -2,11 +2,11 @@ name: G.O. contrato real PostgreSQL (aislado)
 on:
   push:
     branches: [ci/go-postgres-contract-20261031]
-    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py]
+    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py, go_ute/flexible.py, migrations/007_flexible_actor_scope.sql]
   workflow_dispatch:
   pull_request:
     branches: [main]
-    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py]
+    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py, go_ute/flexible.py, migrations/007_flexible_actor_scope.sql]
 permissions:
   contents: read
 jobs:
@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lgomezpallo/I.achat.Full
-          ref: 65cc487e4a34fefe7c2320dc07575514e57be03f
+          ref: 708d3bf2f70a324a5beb69a44698a726d93720c8
           path: iachat-source
           persist-credentials: false
       - uses: actions/setup-python@v5
