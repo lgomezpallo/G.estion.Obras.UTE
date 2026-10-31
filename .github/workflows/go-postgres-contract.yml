@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lgomezpallo/I.achat.Full
-          ref: 24eab55124b9c5805c657cf3f0b01d0c63652c46
+          ref: 180d483e02e47754aac6126b9d91bdd993457550
           path: iachat-source
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -46,7 +46,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e ./iachat-source
       - name: Validate real SQL plus HTTP chat, context, sessions and simulated Router
-        run: python iachat-source/scripts/go_http_postgres_e2e.py
+        run: PYTHONPATH=. python iachat-source/scripts/go_http_postgres_e2e.py
       - name: Validate existing G.O. approval, corrections, metadata and IAchat readback on PostgreSQL
         run: PYTHONPATH=. python scripts/go_flexible_confirm_contract.py
 
