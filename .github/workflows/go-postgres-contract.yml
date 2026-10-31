@@ -35,12 +35,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lgomezpallo/I.achat.Full
-          ref: dc9d73472f1f20688581a086d000b85e3609a96a
+          ref: cadd1f7cbf187ddc0ba0a323b13dd43bcaf4bd72
           path: iachat-source
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python -m pip install -e ./iachat-source
-      - name: Validate real SQL, current events, read-only grants and writer rejection
-        run: python iachat-source/scripts/go_postgres_contract.py
+      - name: Validate real SQL plus HTTP chat, context, sessions and simulated Router
+        run: python iachat-source/scripts/go_http_postgres_e2e.py
