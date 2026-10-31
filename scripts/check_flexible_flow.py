@@ -106,6 +106,56 @@ def main():
         if (result["phase"] != "query" or '"longitud": 8' not in result["reply"]
                 or '"longitud": 7' in result["reply"] or '"estado": "previsto"' not in result["reply"]):
             raise RuntimeError("query_failed")
+        # Comparación real HTTP -> intérprete JSON simulado -> PostgreSQL:
+        # sin llamadas al proveedor ni datos persistidos al finalizar.
+        PHASE = 'multiwork_http'
+        second_budget = str(100000 + (uuid.uuid4().int % 900000))
+        second_work = conn.execute(
+            "INSERT INTO obras(presupuesto,direccion) VALUES (%s,%s) "
+            "ON CONFLICT (presupuesto) DO NOTHING RETURNING id",
+            (second_budget, "Segunda obra sintética de prueba"),
+        ).fetchone()
+        if second_work is None or second_budget == budget:
+            raise RuntimeError("second_test_budget_collision")
+        second_draft = flexible.stage({
+            "intent": "record", "record_type": name, "budget": second_budget,
+            "values": {"longitud": 4, "estado": "realizado"},
+        }, "Novedad sintética segunda obra")
+        if flexible.decide(second_draft["proposal_id"], True)["phase"] != "decision_confirmed":
+            raise RuntimeError("second_record_confirmation_failed")
+        import json
+        from go_ute import router
+        original_answer = router.answer
+        original_gate = os.environ.get("GO_ROUTER_ENABLED")
+        try:
+            # Nunca ejecutar el cliente HTTP Router: el doble sólo emite JSON.
+            router.answer = lambda messages: json.dumps({
+                "go_intent": "v1", "intent": "query", "record_type": name,
+                "budget": budget,  # La comparación debe ignorar esta selección.
+            })
+            os.environ["GO_ROUTER_ENABLED"] = "1"
+            app.dependency_overrides[require_operator] = lambda: True
+            app.dependency_overrides[verify_origin] = lambda: True
+            with TestClient(app) as client:
+                comparison = client.post("/api/chat", json={
+                    "message": f"Compará obra {budget} con presupuesto {second_budget}",
+                })
+        finally:
+            router.answer = original_answer
+            if original_gate is None:
+                os.environ.pop("GO_ROUTER_ENABLED", None)
+            else:
+                os.environ["GO_ROUTER_ENABLED"] = original_gate
+            app.dependency_overrides.clear()
+        if comparison.status_code != 200 or comparison.json().get("phase") != "query":
+            raise RuntimeError("multiwork_http_failed")
+        comparison_reply = comparison.json().get("reply", "")
+        if (f'"{budget}": [' not in comparison_reply
+                or f'"{second_budget}": [' not in comparison_reply
+                or '"longitud": 8' not in comparison_reply
+                or '"longitud": 4' not in comparison_reply
+                or '"longitud": 7' in comparison_reply):
+            raise RuntimeError("multiwork_query_incomplete")
         PHASE = 'audit'
         audit = conn.execute(
             "SELECT count(*) FROM go_chat_turns WHERE phase='decision_confirmed' "
