@@ -40,7 +40,7 @@ def main() -> None:
     os.environ["GO_DATABASE_URL"] = _contract_dsn()
     with psycopg.connect(os.environ["GO_DATABASE_URL"]) as conn:
         before_events = _count(conn, "go_record_events")
-        assert before_events == 2, "the HTTP fixture must run first"
+        assert before_events == 3, "HTTP chat must first confirm one additional event"
 
     # An interpreted candidate is data only: staging never writes official events.
     pending = flexible.stage(
