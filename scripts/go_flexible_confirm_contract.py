@@ -41,7 +41,10 @@ def main() -> None:
     os.environ["GO_DATABASE_URL"] = _contract_dsn()
     with psycopg.connect(os.environ["GO_DATABASE_URL"]) as conn:
         before_events = _count(conn, "go_record_events")
-        assert before_events == 3, "HTTP chat must first confirm one additional event"
+        # HTTP E2E confirms a measurement and then a new JSONB category
+        # record plus its immutable correction. The disposable fixture thus
+        # contains the original two events and three approved HTTP events.
+        assert before_events == 5, "HTTP chat must confirm measurement and metadata lifecycle"
         # The additive migration must be safely re-runnable after a backup,
         # preserving every existing proposal and event in the disposable DB.
         before_proposals = _count(conn, "go_record_proposals")
