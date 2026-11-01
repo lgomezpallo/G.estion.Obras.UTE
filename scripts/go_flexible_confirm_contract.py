@@ -132,6 +132,9 @@ def main() -> None:
     count_before_scope = None
     with psycopg.connect(os.environ["GO_DATABASE_URL"]) as conn:
         count_before_scope = _count(conn, "go_record_events")
+        legacy_turns_before = conn.execute(
+            "SELECT COUNT(*) FROM go_chat_turns"
+        ).fetchone()[0]
     assert flexible.decide(scoped_id, True)["phase"] == "unauthorized"
     assert flexible.decide(scoped_id, True, actor="g_ci_operator_b",
                            conversation_id=convo)["phase"] == "unauthorized"
@@ -151,6 +154,11 @@ def main() -> None:
             "SELECT situacion,decidido_por FROM go_record_proposals WHERE id=%s",
             (scoped_id,),
         ).fetchone() == ("confirmada", actor)
+        # Labor-chat decisions must not enter the legacy global chat history.
+        # The official audit remains on the scoped proposal/event.
+        assert conn.execute(
+            "SELECT COUNT(*) FROM go_chat_turns"
+        ).fetchone()[0] == legacy_turns_before
     assert flexible.decide(scoped_id, True, actor=actor,
                            conversation_id=convo)["phase"] == "resolved"
 
