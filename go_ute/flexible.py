@@ -467,12 +467,18 @@ def decide(identifier: str, confirm: bool, *, actor: str | None = None,
                 f" para obra {budget}." if budget else "."
             )
             phase = "decision_confirmed"
-        # Historial y decisión en la misma transacción; nunca fingir éxito parcial.
-        conn.execute(
-            "INSERT INTO go_chat_turns(message,reply,phase,flexible_proposal_id) "
-            "VALUES (%s,%s,%s,%s)",
-            (f"{'Confirmar' if confirm else 'Descartar'} propuesta {ref}", reply, phase, ref),
-        )
+        # El historial global pertenece al G.O. legado (un solo operador).
+        # La segunda instancia IAchat guarda sus turnos en su propia base aislada.
+        # Nunca copiar una decisión laboral autenticada al historial global:
+        # expondría actividad de una conversación a otros usuarios del legado.
+        # La propuesta ya conserva creador, conversación, decisor y estado
+        # transaccionalmente, y el evento oficial referencia la propuesta.
+        if actor is None:
+            conn.execute(
+                "INSERT INTO go_chat_turns(message,reply,phase,flexible_proposal_id) "
+                "VALUES (%s,%s,%s,%s)",
+                (f"{'Confirmar' if confirm else 'Descartar'} propuesta {ref}", reply, phase, ref),
+            )
     return {"phase": phase, "reply": reply}
 
 
