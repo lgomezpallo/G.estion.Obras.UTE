@@ -25,9 +25,13 @@ def configured(tmp_path):
     }
 
 
+def check_staging(cfg, tmp_path):
+    stage.check(cfg, expected_state_dir=tmp_path / "labor")
+
+
 def test_valid_staging_configuration_has_no_side_effects(tmp_path):
     cfg = configured(tmp_path)
-    stage.check(cfg)
+    check_staging(cfg, tmp_path)
     assert not (tmp_path / "labor").exists()
 
 
@@ -48,7 +52,7 @@ def test_valid_staging_configuration_has_no_side_effects(tmp_path):
 def test_fail_closed_for_cross_profile_paid_or_writable_configuration(tmp_path, changes):
     cfg = configured(tmp_path) | changes
     with pytest.raises(stage.StageConfigError):
-        stage.check(cfg)
+        check_staging(cfg, tmp_path)
 
 
 def test_reject_symlink_out_of_labor_state(tmp_path):
@@ -57,7 +61,25 @@ def test_reject_symlink_out_of_labor_state(tmp_path):
     (root / "leak.db").symlink_to(tmp_path / "personal.db")
     cfg = configured(tmp_path) | {"IACHAT_DB": str(root / "leak.db")}
     with pytest.raises(stage.StageConfigError, match="outside_labor_state_dir"):
-        stage.check(cfg)
+        check_staging(cfg, tmp_path)
+
+
+def test_reject_personal_volume_even_if_database_is_inside_it(tmp_path):
+    personal = tmp_path / "personal"
+    cfg = configured(tmp_path) | {
+        "GO_LABOR_STATE_DIR": str(personal),
+        "IACHAT_DB": str(personal / "conversations.sqlite3"),
+    }
+    with pytest.raises(stage.StageConfigError, match="labor_state_dir_must_match_service"):
+        check_staging(cfg, tmp_path)
+
+
+def test_reject_labor_state_directory_symlink_to_personal(tmp_path):
+    personal = tmp_path / "personal"
+    personal.mkdir()
+    (tmp_path / "labor").symlink_to(personal, target_is_directory=True)
+    with pytest.raises(stage.StageConfigError, match="labor_state_dir_must_match_service"):
+        check_staging(configured(tmp_path), tmp_path)
 
 
 def test_staging_unit_keeps_current_service_untouched():
@@ -66,4 +88,5 @@ def test_staging_unit_keeps_current_service_untouched():
     assert "EnvironmentFile=/etc/go-ute/iachat-stage.env" in unit
     assert "ExecStartPre=" in unit and "check_shared_iachat_profile.py" in unit
     assert "ReadWritePaths=/var/lib/go-ute-iachat" in unit
+    assert "StateDirectory=go-ute-iachat" in unit
     assert "go-ute.service" not in [line.strip() for line in unit.splitlines() if line.startswith("ExecStart=")]

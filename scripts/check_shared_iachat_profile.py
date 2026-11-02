@@ -14,7 +14,16 @@ class StageConfigError(ValueError):
     pass
 
 
-def check(env: dict[str, str] | None = None) -> None:
+def check(
+    env: dict[str, str] | None = None,
+    *,
+    expected_state_dir: str | Path = "/var/lib/go-ute-iachat",
+) -> None:
+    """Pin the labor SQLite volume to the systemd StateDirectory.
+
+    The explicit expected path is for isolated tests; the executable entrypoint
+    always uses the fixed production default, never an environment override.
+    """
     cfg = os.environ if env is None else env
 
     def require(name: str) -> str:
@@ -49,6 +58,14 @@ def check(env: dict[str, str] | None = None) -> None:
     database = Path(require("IACHAT_DB"))
     if not root.is_absolute() or not database.is_absolute() or root == Path("/"):
         raise StageConfigError("dedicated_absolute_state_paths_required")
+    expected = Path(expected_state_dir)
+    if not expected.is_absolute() or expected == Path("/"):
+        raise StageConfigError("invalid_expected_labor_state_dir")
+    # The old check only required DB to be inside *any* configured root:
+    # setting both paths to IAchat personal's volume could pass. Require the
+    # service-owned volume, rejecting aliases, traversal and symlink roots.
+    if root != expected or root.resolve() != expected:
+        raise StageConfigError("labor_state_dir_must_match_service")
     root_real = root.resolve()
     db_real = database.resolve()
     if db_real == root_real or not db_real.is_relative_to(root_real):
