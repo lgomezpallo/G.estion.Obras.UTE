@@ -46,6 +46,8 @@ def test_valid_staging_configuration_has_no_side_effects(tmp_path):
     {"IACHAT_GOOGLE_ALLOWED_SUBS": ""},
     {"GO_DATABASE_URL": "postgresql://writer:secret@127.0.0.1:5432/go_ute"},
     {"GO_WORK_READONLY_DSN": "postgresql://reader:secret@127.0.0.1:invalid/go_ute"},
+    {"GO_WORK_READONLY_DSN": "postgresql://reader:secret@db.example.org:5432/go_ute"},
+    {"GO_WORK_READONLY_DSN": "postgresql://postgres:secret@127.0.0.1:5432/go_ute"},
     {"IACHAT_DB": "/var/lib/iachat/iachat.db"},
     {"GROQ_API_KEY": "do-not-inherit"},
 ])
