@@ -95,8 +95,10 @@ jobs:
           bundle_abs="$(realpath go-stage-bundle)"
           (cd /tmp && PYTHONPATH="$bundle_abs" GO_WORK_WRITE_ENABLED=1 IACHAT_PROFILE=go-ute GO_DATABASE_URL=postgresql://ci-only@127.0.0.1/unused python -c 'from iachat.go_work_actions import _ledger; from go_ute import flexible; assert _ledger() is flexible; print("GO_STAGE_LEDGER_IMPORT=verified_bundle_only_no_db_no_inference")')
           # Build the actual installation artifact (not just PYTHONPATH imports).
-          # Wheel build is offline and does not contact Oracle or providers.
-          python -m pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/go-stage-wheelhouse ./go-stage-bundle
+          # PEP 517 build isolation installs the declared setuptools build backend;
+          # setup-python does not guarantee setuptools in the active environment.
+          # No Oracle or inference/provider requests occur in this build.
+          python -m pip wheel --no-deps --wheel-dir /tmp/go-stage-wheelhouse ./go-stage-bundle
           python - <<'PY'
           from glob import glob
           from zipfile import ZipFile
