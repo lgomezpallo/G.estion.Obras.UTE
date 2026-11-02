@@ -2,7 +2,7 @@ name: G.O. contrato real PostgreSQL (aislado)
 on:
   push:
     branches: [ci/go-postgres-contract-20261031]
-    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py, go_ute/flexible.py, migrations/007_flexible_actor_scope.sql]
+    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py, go_ute/flexible.py, migrations/007_flexible_actor_scope.sql, scripts/check_shared_iachat_profile.py, tests/test_shared_iachat_stage.py]
   workflow_dispatch:
   pull_request:
     branches: [main]
@@ -45,6 +45,22 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ./iachat-source
+      - name: Verify staged shared IAchat engine refuses inference without network
+        env:
+          IACHAT_PROFILE: go-ute
+          IACHAT_BACKEND: router
+          GO_ROUTER_INFERENCE_ENABLED: "0"
+          GO_WORK_WRITE_ENABLED: "0"
+          ROUTER_URL: http://127.0.0.1:8010
+          ROUTER_TOKEN: ci-only-never-sent
+          IACHAT_PUBLIC_ORIGIN: https://go-ute.duckdns.org
+          IACHAT_AUTH_SECRET: ci-only-separate-labor-secret-32-chars-minimum
+          IACHAT_GOOGLE_CLIENT_ID: ci-client
+          IACHAT_GOOGLE_CLIENT_SECRET: ci-secret
+          IACHAT_GOOGLE_ALLOWED_SUBS: ci-sub
+          GO_LABOR_STATE_DIR: /var/lib/go-ute-iachat
+          IACHAT_DB: /var/lib/go-ute-iachat/conversations.sqlite3
+        run: PYTHONPATH=iachat-source python scripts/check_shared_iachat_profile.py
       - name: Validate real SQL plus HTTP chat, context, sessions and simulated Router
         run: PYTHONPATH=. python iachat-source/scripts/go_http_postgres_e2e.py
       - name: Validate existing G.O. approval, corrections, metadata and IAchat readback on PostgreSQL
