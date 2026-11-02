@@ -251,7 +251,7 @@ def test_partial_correction_preserves_official_fields_and_inherits_work(monkeypa
     (("medicion", 1, "1093", {"metros_traza": 7, "estado": "previsto"}), "1094"),
     (("medicion", 0, "1093", {"metros_traza": 7, "estado": "previsto"}), None),
 ])
-def test_correction_rejects_stale_wrong_work_or_old_schema(monkeypatch, original, budget):
+def test_correction_rejects_missing_record_wrong_work_or_missing_historic_schema(monkeypatch, original, budget):
     class Result:
         def __init__(self, row=None): self.row = row
         def fetchone(self): return self.row
@@ -259,6 +259,8 @@ def test_correction_rejects_stale_wrong_work_or_old_schema(monkeypatch, original
     class Conn:
         def execute(self, sql, params):
             if "FROM go_record_types WHERE" in sql:
+                if "AND version=%s" in sql:
+                    return Result(None)  # The referenced historical version is absent.
                 return Result((1, SCHEMA))
             if "FROM go_record_events e LEFT JOIN obras" in sql:
                 return Result(original)
