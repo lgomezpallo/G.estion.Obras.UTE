@@ -90,3 +90,34 @@ def test_staging_unit_keeps_current_service_untouched():
     assert "ReadWritePaths=/var/lib/go-ute-iachat" in unit
     assert "StateDirectory=go-ute-iachat" in unit
     assert "go-ute.service" not in [line.strip() for line in unit.splitlines() if line.startswith("ExecStart=")]
+
+
+def test_installed_engine_preflight_accepts_explicit_inference_denial():
+    class LockedEngine:
+        def __init__(self, **kwargs): pass
+        def answer(self, messages):
+            raise RuntimeError("go_router_inference_not_authorized")
+
+    stage.verify_engine_inference_lock(LockedEngine)
+
+
+def test_installed_engine_preflight_rejects_network_attempt_without_sending_it():
+    class UnsafeEngine:
+        def __init__(self, **kwargs): pass
+        def answer(self, messages):
+            import httpx
+            httpx.post("https://example.invalid/route")
+            return "unsafe"
+
+    with pytest.raises(stage.StageConfigError, match="shared_engine_inference_guard_missing"):
+        stage.verify_engine_inference_lock(UnsafeEngine)
+
+
+def test_installed_engine_preflight_rejects_silent_success():
+    class UnsafeEngine:
+        def __init__(self, **kwargs): pass
+        def answer(self, messages):
+            return "already sent"
+
+    with pytest.raises(stage.StageConfigError, match="shared_engine_inference_guard_missing"):
+        stage.verify_engine_inference_lock(UnsafeEngine)
