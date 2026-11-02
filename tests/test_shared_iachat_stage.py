@@ -22,7 +22,6 @@ def configured(tmp_path):
         "IACHAT_GOOGLE_ALLOWED_SUBS": "test-subject",
         "GO_LABOR_STATE_DIR": str(root), "IACHAT_DB": str(root / "conversations.sqlite3"),
         "GO_WORK_READONLY_DSN": "postgresql://reader:secret@127.0.0.1:5432/go_ute",
-        "GO_DATABASE_URL": "postgresql://writer:secret@127.0.0.1:5432/go_ute",
     }
 
 
@@ -41,7 +40,8 @@ def test_valid_staging_configuration_has_no_side_effects(tmp_path):
     {"IACHAT_PUBLIC_ORIGIN": "https://iachat.duckdns.org"},
     {"IACHAT_AUTH_SECRET": "short"},
     {"IACHAT_GOOGLE_ALLOWED_SUBS": ""},
-    {"GO_WORK_READONLY_DSN": "postgresql://writer:secret@127.0.0.1:5432/go_ute"},
+    {"GO_DATABASE_URL": "postgresql://writer:secret@127.0.0.1:5432/go_ute"},
+    {"GO_WORK_READONLY_DSN": "postgresql://reader:secret@127.0.0.1:invalid/go_ute"},
     {"IACHAT_DB": "/var/lib/iachat/iachat.db"},
     {"GROQ_API_KEY": "do-not-inherit"},
 ])
