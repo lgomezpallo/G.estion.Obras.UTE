@@ -34,9 +34,9 @@ target=/opt/go-ute-iachat
 unit=/etc/systemd/system/go-ute-iachat-stage.service
 state=/var/lib/go-ute-iachat
 [[ ! -L "$target" && ! -L "$unit" && ! -L "$state" ]] || fail stage_path_symlink
-# A pre-existing state with no installed stage needs manual reconciliation.
-if [[ ! -d "$target" && -d "$state" ]] && [[ -n $(ls -A "$state") ]]; then
-  fail orphaned_stage_state_requires_review
+# Any existing labor data requires an explicit separate backup/reconciliation.
+if [[ -d "$state" && -n $(ls -A "$state") ]]; then
+  fail existing_stage_state_requires_review
 fi
 
 # The archive is produced by the pinned IAchat/G.O. CI bundle.
@@ -81,6 +81,37 @@ for required in iachat/app.py go_ute/flexible.py scripts/check_shared_iachat_pro
   [[ -f "$candidate/$required" ]] || fail bundle_missing_required_file
 done
 grep -Fq '127.0.0.1 --port 8021' "$candidate/go-ute-iachat-stage.service" || fail stage_not_loopback_8021
+# Validate the existing root-owned systemd environment without printing values,
+# connecting to PostgreSQL, importing the app, or sending inference.
+python3 - "$envfile" "$candidate/scripts/check_shared_iachat_profile.py" <<'PY'
+import importlib.util
+import shlex
+import sys
+from pathlib import Path
+
+cfg = {}
+for raw in Path(sys.argv[1]).read_text().splitlines():
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        continue
+    if line.startswith("export "):
+        line = line[7:]
+    key, sep, value = line.partition("=")
+    if not sep:
+        raise SystemExit("GO_STAGE_ENV_PREFLIGHT=invalid_line")
+    parts = shlex.split(value.strip(), comments=False)
+    if len(parts) != 1:
+        raise SystemExit("GO_STAGE_ENV_PREFLIGHT=invalid_value")
+    cfg[key.strip()] = parts[0]
+spec = importlib.util.spec_from_file_location("stage_preflight", sys.argv[2])
+stage = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stage)
+try:
+    stage.check(cfg)
+except stage.StageConfigError as exc:
+    raise SystemExit("GO_STAGE_ENV_PREFLIGHT=blocked reason=" + str(exc)) from None
+print("GO_STAGE_ENV_PREFLIGHT=passed_no_secrets_printed")
+PY
 chmod 755 "$candidate"
 python3 -m venv "$candidate/.venv"
 "$candidate/.venv/bin/python" -m pip install --disable-pip-version-check --quiet "$candidate"
