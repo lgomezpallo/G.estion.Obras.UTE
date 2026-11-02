@@ -85,6 +85,14 @@ def check(
     if (url.scheme not in ("postgres", "postgresql") or not url.hostname
             or not url.username or not url.path or not 1 <= port <= 65535):
         raise StageConfigError("invalid_go_work_readonly_dsn")
+    # The work ledger is on the Oracle VM. An arbitrary database hostname
+    # could silently route labor queries to a personal or external server.
+    # The SQL adapter also checks effective privileges at query time; this
+    # local transport restriction is a separate preflight boundary.
+    if url.hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise StageConfigError("work_database_must_be_loopback")
+    if url.username.lower() in ("postgres", "root"):
+        raise StageConfigError("dedicated_readonly_database_role_required")
 
     for key in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "NVIDIA_API_KEY", "CLOUDFLARE_API_TOKEN"):
         if cfg.get(key, "").strip():
