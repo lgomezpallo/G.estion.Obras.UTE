@@ -91,9 +91,39 @@ def check(
             raise StageConfigError("direct_provider_credentials_forbidden")
 
 
+
+def verify_engine_inference_lock(backend_type=None) -> None:
+    """Verify the *installed* IAchat engine refuses labor inference offline.
+
+    A safe-looking environment file is insufficient if the installed IAchat
+    revision predates the labor-profile guard. No network request can escape
+    this probe, even when an incompatible backend is installed.
+    """
+    if backend_type is None:
+        try:
+            from iachat.backend import RouterFirstBackend
+        except (ImportError, AttributeError) as exc:
+            raise StageConfigError("shared_engine_missing_or_incompatible") from exc
+        backend_type = RouterFirstBackend
+
+    from unittest.mock import patch
+    try:
+        with patch("httpx.post", side_effect=StageConfigError("unexpected_router_network")):
+            backend_type(
+                url="http://127.0.0.1:8010", token="preflight-never-sent"
+            ).answer([{"role": "user", "content": "offline guard probe"}])
+    except RuntimeError as exc:
+        if str(exc) == "go_router_inference_not_authorized":
+            return
+        raise StageConfigError("shared_engine_inference_guard_missing") from exc
+    except Exception as exc:
+        raise StageConfigError("shared_engine_inference_guard_missing") from exc
+    raise StageConfigError("shared_engine_inference_guard_missing")
+
 def main() -> int:
     try:
         check()
+        verify_engine_inference_lock()
     except StageConfigError as exc:
         print("GO_SHARED_IACHAT_STAGE=blocked reason=" + str(exc))
         return 1
