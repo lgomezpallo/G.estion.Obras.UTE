@@ -96,10 +96,11 @@ trap 'if [[ -d "$candidate" ]]; then rm -rf "$candidate"; fi' EXIT
 
 tar -xzf "$archive" -C "$candidate" --no-same-owner --no-same-permissions
 [[ -z $(find "$candidate" -type l -print -quit) ]] || fail bundle_symlink_forbidden
-for required in iachat/app.py go_ute/flexible.py scripts/check_shared_iachat_profile.py go-ute-iachat-stage.service pyproject.toml; do
+for required in iachat/app.py go_ute/flexible.py scripts/check_shared_iachat_profile.py scripts/check_stage_readonly_db.py go-ute-iachat-stage.service pyproject.toml; do
   [[ -f "$candidate/$required" ]] || fail bundle_missing_required_file
 done
 grep -Fq '127.0.0.1 --port 8021' "$candidate/go-ute-iachat-stage.service" || fail stage_not_loopback_8021
+grep -Fq 'ExecStartPre=/opt/go-ute-iachat/.venv/bin/python /opt/go-ute-iachat/scripts/check_stage_readonly_db.py' "$candidate/go-ute-iachat-stage.service" || fail stage_db_grant_guard_missing
 # Validate the existing root-owned systemd environment without printing values,
 # connecting to PostgreSQL, importing the app, or sending inference.
 python3 - "$envfile" "$candidate/scripts/check_shared_iachat_profile.py" <<'PY'
