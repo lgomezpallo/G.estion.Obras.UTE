@@ -72,6 +72,10 @@ jobs:
           mkdir -p go-stage-bundle/scripts go-stage-bundle/go_ute
           cp -a iachat-source/iachat go-stage-bundle/
           cp iachat-source/pyproject.toml go-stage-bundle/
+          # The original IAchat pyproject auto-discovers one package. The labor
+          # bundle also contains go_ute, so explicitly include both; otherwise
+          # pip fails before service installation with multiple top-level packages.
+          printf '\n[tool.setuptools.packages.find]\ninclude = ["iachat*", "go_ute*"]\n' >> go-stage-bundle/pyproject.toml
           cp scripts/check_shared_iachat_profile.py go-stage-bundle/scripts/
           # The shared IAchat action adapter imports the EXISTING G.O. ledger
           # when a proposal is enabled. Ship only that ledger and its two
@@ -90,6 +94,20 @@ jobs:
           # falsely claiming the artifact can stage/approve official changes.
           bundle_abs="$(realpath go-stage-bundle)"
           (cd /tmp && PYTHONPATH="$bundle_abs" GO_WORK_WRITE_ENABLED=1 IACHAT_PROFILE=go-ute GO_DATABASE_URL=postgresql://ci-only@127.0.0.1/unused python -c 'from iachat.go_work_actions import _ledger; from go_ute import flexible; assert _ledger() is flexible; print("GO_STAGE_LEDGER_IMPORT=verified_bundle_only_no_db_no_inference")')
+          # Build the actual installation artifact (not just PYTHONPATH imports).
+          # Wheel build is offline and does not contact Oracle or providers.
+          python -m pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/go-stage-wheelhouse ./go-stage-bundle
+          python - <<'PY'
+          from glob import glob
+          from zipfile import ZipFile
+          wheel = glob('/tmp/go-stage-wheelhouse/iachat-*.whl')
+          assert len(wheel) == 1, 'labor_wheel_missing'
+          with ZipFile(wheel[0]) as archive:
+              names = set(archive.namelist())
+              for path in ('iachat/app.py', 'go_ute/flexible.py', 'go_ute/db.py', 'go_ute/router.py'):
+                  assert path in names, f'wheel_missing_{path}'
+          print('GO_STAGE_INSTALLABLE_WHEEL=verified_shared_engine_and_existing_ledger')
+          PY
           tar -C go-stage-bundle -czf go-ute-iachat-stage-source.tar.gz .
           echo "GO_SHARED_IACHAT_BUNDLE=assembled_from_pinned_engine_no_secrets_no_deploy"
       - name: Preserve staged shared-engine source for audited installation
