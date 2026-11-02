@@ -76,7 +76,7 @@ jobs:
           # bundle also contains go_ute, so explicitly include both; otherwise
           # pip fails before service installation with multiple top-level packages.
           printf '\n[tool.setuptools.packages.find]\ninclude = ["iachat*", "go_ute*"]\n' >> go-stage-bundle/pyproject.toml
-          cp scripts/check_shared_iachat_profile.py go-stage-bundle/scripts/
+          cp scripts/check_shared_iachat_profile.py scripts/check_stage_readonly_db.py go-stage-bundle/scripts/
           cp scripts/install_shared_iachat_stage.sh go-stage-bundle/scripts/
           bash -n go-stage-bundle/scripts/install_shared_iachat_stage.sh
           # The shared IAchat action adapter imports the EXISTING G.O. ledger
@@ -89,8 +89,10 @@ jobs:
           test "$(cat go-stage-bundle/SHARED_ENGINE_SHA)" = '645c0a69f4767a9166cd8719bb5dee91d417aa85'
           test -f go-stage-bundle/iachat/app.py
           test -f go-stage-bundle/scripts/check_shared_iachat_profile.py
+          test -f go-stage-bundle/scripts/check_stage_readonly_db.py
           test -f go-stage-bundle/scripts/install_shared_iachat_stage.sh
           grep -Fq 'ExecStartPre=/opt/go-ute-iachat/.venv/bin/python /opt/go-ute-iachat/scripts/check_shared_iachat_profile.py' go-stage-bundle/go-ute-iachat-stage.service
+          grep -Fq 'ExecStartPre=/opt/go-ute-iachat/.venv/bin/python /opt/go-ute-iachat/scripts/check_stage_readonly_db.py' go-stage-bundle/go-ute-iachat-stage.service
           PYTHONPATH=go-stage-bundle python -c 'from iachat.backend import RouterFirstBackend; assert RouterFirstBackend'
           # Import the actual packaged sources from OUTSIDE the checkout:
           # otherwise Python silently finds go_ute/ in the CI workspace,
