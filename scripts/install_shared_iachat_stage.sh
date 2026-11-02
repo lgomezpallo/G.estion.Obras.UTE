@@ -40,11 +40,21 @@ if [[ -d "$state" && -n $(ls -A "$state") ]]; then
 fi
 
 # The archive is produced by the pinned IAchat/G.O. CI bundle.
-# Reject traversal and symlinks before extraction.
-tar -tzf "$archive" | awk '
-  /^[/]/ || /(^|\/)\.\.(\/|$)/ { bad=1 }
-  END { exit bad }
-' || fail unsafe_archive_paths
+# Validate member types BEFORE extraction. A symlink in an archive can redirect
+# later members outside the candidate directory before a post-extract find runs.
+python3 - "$archive" <<'PY'
+import sys
+import tarfile
+from pathlib import PurePosixPath
+
+with tarfile.open(sys.argv[1], "r:gz") as bundle:
+    for member in bundle:
+        path = PurePosixPath(member.name)
+        if (member.name.startswith("/") or ".." in path.parts
+                or not (member.isfile() or member.isdir())):
+            raise SystemExit("GO_STAGE_INSTALL=blocked reason=unsafe_archive_member")
+print("GO_STAGE_BUNDLE_PREFLIGHT=paths_and_types_safe")
+PY
 backup=$(mktemp -d /var/backups/go-ute-iachat.XXXXXXXX)
 chmod 700 "$backup"
 candidate=$(mktemp -d /opt/.go-ute-iachat.XXXXXXXX)
