@@ -1,0 +1,35 @@
+# Candidate second instance of the SAME IAchat application.
+# Staging only: loopback 8021, no Caddy cutover, no Router inference or ledger writes.
+# The existing go-ute.service on 8020 is not changed by this unit.
+[Unit]
+Description=G.O. - isolated IAchat shared-engine staging (no inference)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=go-ute
+Group=go-ute
+WorkingDirectory=/opt/go-ute-iachat
+EnvironmentFile=/etc/go-ute/iachat-stage.env
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=/opt/go-ute-iachat/.venv/bin/python /opt/go-ute-iachat/scripts/check_shared_iachat_profile.py
+ExecStartPre=/opt/go-ute-iachat/.venv/bin/python /opt/go-ute-iachat/scripts/check_stage_readonly_db.py
+ExecStart=/opt/go-ute-iachat/.venv/bin/uvicorn iachat.app:app --host 127.0.0.1 --port 8021
+Restart=on-failure
+RestartSec=5
+UMask=0077
+StateDirectory=go-ute-iachat
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/go-ute-iachat
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

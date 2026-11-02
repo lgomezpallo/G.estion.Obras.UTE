@@ -22,6 +22,8 @@ _DECISION = re.compile(
     r"([0-9a-fA-F-]{36})\s*[.!]?\s*$", re.I
 )
 _ALLOWED = {"texto", "numero", "booleano", "fecha"}
+_ACTOR = re.compile(r"^[a-zA-Z0-9_-]{3,64}$")
+_CONVERSATION = re.compile(r"^[a-zA-Z0-9_-]{1,100}$")
 
 
 class InvalidProposal(ValueError):
@@ -294,7 +296,21 @@ def interpret(message: str, history: list[dict]) -> dict:
     raise InvalidProposal("Intención no reconocida; no se modificaron registros.")
 
 
-def stage(obj: dict, message: str) -> dict:
+def stage(obj: dict, message: str, *, actor: str | None = None,
+          conversation_id: str | None = None) -> dict:
+    """Stage only; optionally bind the proposal to an authenticated work user.
+
+    Legacy G.O. calls without identity remain compatible. The shared IAchat
+    labor instance always supplies BOTH server-derived values.
+    """
+    if (actor is None) != (conversation_id is None):
+        raise InvalidProposal("Falta identidad o conversación laboral.")
+    if actor is not None and (
+        not isinstance(actor, str) or not _ACTOR.fullmatch(actor)
+        or not isinstance(conversation_id, str)
+        or not _CONVERSATION.fullmatch(conversation_id)
+    ):
+        raise InvalidProposal("Identidad o conversación laboral inválida.")
     action = obj["intent"]
     name = _name(obj.get("record_type"))
     budget = (_budget(obj.get("budget")) if action == "define_type"
@@ -331,8 +347,19 @@ def stage(obj: dict, message: str) -> dict:
                 if not original:
                     raise InvalidProposal("Registro inexistente o ya corregido; no se preparó una corrección.")
                 original_type, original_version, original_budget, original_values = original
-                if original_type != name or original_version != version:
-                    raise InvalidProposal("La categoría o su versión no coincide con el registro original.")
+                if original_type != name:
+                    raise InvalidProposal("La categoría no coincide con el registro original.")
+                # Las definiciones confirmadas son inmutables por versión.
+                # Una categoría puede evolucionar sin impedir corregir un
+                # registro histórico: conservar su esquema y versión originales.
+                if original_version != version:
+                    historic = conn.execute(
+                        "SELECT esquema FROM go_record_types WHERE nombre=%s AND version=%s",
+                        (name, original_version),
+                    ).fetchone()
+                    if not historic:
+                        raise InvalidProposal("No existe el esquema histórico del registro.")
+                    version, schema = original_version, historic[0]
                 if budget is not None and budget != original_budget:
                     raise InvalidProposal("La obra indicada no coincide con el registro original.")
                 budget = original_budget  # Conserva la obra aunque el usuario no repita su número.
@@ -348,9 +375,10 @@ def stage(obj: dict, message: str) -> dict:
     with db.connection() as conn:
         conn.execute(
             "INSERT INTO go_record_proposals "
-            "(id,accion,tipo,version,presupuesto,datos,reemplaza,origen) "
-            "VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s,%s)",
-            (ref, action, name, version, budget, _json(data), replaces, message),
+            "(id,accion,tipo,version,presupuesto,datos,reemplaza,origen,creado_por,origen_conversacion) "
+            "VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)",
+            (ref, action, name, version, budget, _json(data), replaces, message,
+             actor, conversation_id),
         )
     detail = "definición de categoría" if action == "define_type" else (
         "corrección" if action == "correct" else "novedad"
@@ -364,22 +392,43 @@ def stage(obj: dict, message: str) -> dict:
     }
 
 
-def decide(identifier: str, confirm: bool) -> dict:
+def decide(identifier: str, confirm: bool, *, actor: str | None = None,
+           conversation_id: str | None = None) -> dict:
+    """Decide under a row lock; scoped proposals require their original actor.
+
+    A legacy caller without an actor cannot approve a labor-chat proposal,
+    even if it learns the UUID. Repeated decisions remain idempotent.
+    """
+    if (actor is None) != (conversation_id is None):
+        raise InvalidProposal("Falta identidad o conversación laboral.")
+    if actor is not None and (
+        not isinstance(actor, str) or not _ACTOR.fullmatch(actor)
+        or not isinstance(conversation_id, str)
+        or not _CONVERSATION.fullmatch(conversation_id)
+    ):
+        raise InvalidProposal("Identidad o conversación laboral inválida.")
     ref = uuid.UUID(identifier)
     with db.connection() as conn:
         row = conn.execute(
-            "SELECT accion,tipo,version,presupuesto,datos,reemplaza,situacion "
+            "SELECT accion,tipo,version,presupuesto,datos,reemplaza,situacion,"
+            "creado_por,origen_conversacion "
             "FROM go_record_proposals WHERE id=%s FOR UPDATE", (ref,)
         ).fetchone()
         if not row:
             return {"phase": "missing", "reply": "No encuentro esa propuesta."}
-        action, name, version, budget, data, replaces, state = row
+        action, name, version, budget, data, replaces, state, creator, source_conversation = row
+        if creator is not None or actor is not None:
+            if not creator or actor != creator or conversation_id != source_conversation:
+                return {"phase": "unauthorized", "reply": "La propuesta no pertenece a esta conversación y usuario; no se modificaron registros."}
         if state != "pendiente":
             return {"phase": "resolved", "reply": "La propuesta ya fue resuelta; no se duplicó."}
         phase = "decision_discarded"
         if not confirm:
             reply = "Propuesta descartada; no se alteraron registros oficiales."
-            conn.execute("UPDATE go_record_proposals SET situacion='descartada' WHERE id=%s", (ref,))
+            conn.execute(
+                "UPDATE go_record_proposals SET situacion='descartada',decidido_por=%s WHERE id=%s",
+                (actor, ref),
+            )
         elif action == "define_type":
             data = _schema(data)
             current = _current_type(conn, name)
@@ -388,14 +437,29 @@ def decide(identifier: str, confirm: bool) -> dict:
                 "INSERT INTO go_record_types(nombre,version,esquema) VALUES (%s,%s,%s::jsonb)",
                 (name, next_version, _json(data)),
             )
-            conn.execute("UPDATE go_record_proposals SET situacion='confirmada' WHERE id=%s", (ref,))
+            conn.execute(
+                "UPDATE go_record_proposals SET situacion='confirmada',decidido_por=%s WHERE id=%s",
+                (actor, ref),
+            )
             reply = f"Categoría '{name}' versión {next_version} confirmada. Los registros anteriores conservan su versión."
             phase = "decision_confirmed"
         else:
             current = _current_type(conn, name)
-            if not current or current[0] != version:
-                return {"phase": "stale", "reply": "Cambió la definición; revisá y proponé nuevamente."}
-            _values(data, current[1])
+            if action == "correct":
+                # La corrección pertenece a la versión original del evento,
+                # no a la última definición de la categoría.
+                historical = conn.execute(
+                    "SELECT esquema FROM go_record_types WHERE nombre=%s AND version=%s",
+                    (name, version),
+                ).fetchone()
+                if not historical:
+                    return {"phase": "stale", "reply": "No existe el esquema histórico; no se guardó la corrección."}
+                schema = historical[0]
+            else:
+                if not current or current[0] != version:
+                    return {"phase": "stale", "reply": "Cambió la definición; revisá y proponé nuevamente."}
+                schema = current[1]
+            _values(data, schema)
             obra_id = None
             if budget:
                 work = conn.execute("SELECT id FROM obras WHERE presupuesto=%s", (budget,)).fetchone()
@@ -404,9 +468,9 @@ def decide(identifier: str, confirm: bool) -> dict:
                 obra_id = work[0]
             if action == "correct":
                 original = conn.execute(
-                    "SELECT tipo,obra_id FROM go_record_events WHERE id=%s FOR UPDATE", (replaces,)
+                    "SELECT tipo,obra_id,version FROM go_record_events WHERE id=%s FOR UPDATE", (replaces,)
                 ).fetchone()
-                if not original or original != (name, obra_id):
+                if not original or original != (name, obra_id, version):
                     return {"phase": "mismatch", "reply": "El registro a corregir no coincide con la obra y categoría."}
                 already = conn.execute(
                     "SELECT 1 FROM go_record_events WHERE reemplaza=%s", (replaces,)
@@ -418,17 +482,26 @@ def decide(identifier: str, confirm: bool) -> dict:
                 "VALUES (%s,%s,%s,%s,%s::jsonb,%s)",
                 (ref, name, version, obra_id, _json(data), replaces),
             )
-            conn.execute("UPDATE go_record_proposals SET situacion='confirmada' WHERE id=%s", (ref,))
+            conn.execute(
+                "UPDATE go_record_proposals SET situacion='confirmada',decidido_por=%s WHERE id=%s",
+                (actor, ref),
+            )
             reply = f"{'Corrección' if action == 'correct' else 'Novedad'} confirmada en '{name}'" + (
                 f" para obra {budget}." if budget else "."
             )
             phase = "decision_confirmed"
-        # Historial y decisión en la misma transacción; nunca fingir éxito parcial.
-        conn.execute(
-            "INSERT INTO go_chat_turns(message,reply,phase,flexible_proposal_id) "
-            "VALUES (%s,%s,%s,%s)",
-            (f"{'Confirmar' if confirm else 'Descartar'} propuesta {ref}", reply, phase, ref),
-        )
+        # El historial global pertenece al G.O. legado (un solo operador).
+        # La segunda instancia IAchat guarda sus turnos en su propia base aislada.
+        # Nunca copiar una decisión laboral autenticada al historial global:
+        # expondría actividad de una conversación a otros usuarios del legado.
+        # La propuesta ya conserva creador, conversación, decisor y estado
+        # transaccionalmente, y el evento oficial referencia la propuesta.
+        if actor is None:
+            conn.execute(
+                "INSERT INTO go_chat_turns(message,reply,phase,flexible_proposal_id) "
+                "VALUES (%s,%s,%s,%s)",
+                (f"{'Confirmar' if confirm else 'Descartar'} propuesta {ref}", reply, phase, ref),
+            )
     return {"phase": phase, "reply": reply}
 
 
