@@ -347,8 +347,19 @@ def stage(obj: dict, message: str, *, actor: str | None = None,
                 if not original:
                     raise InvalidProposal("Registro inexistente o ya corregido; no se preparó una corrección.")
                 original_type, original_version, original_budget, original_values = original
-                if original_type != name or original_version != version:
-                    raise InvalidProposal("La categoría o su versión no coincide con el registro original.")
+                if original_type != name:
+                    raise InvalidProposal("La categoría no coincide con el registro original.")
+                # Las definiciones confirmadas son inmutables por versión.
+                # Una categoría puede evolucionar sin impedir corregir un
+                # registro histórico: conservar su esquema y versión originales.
+                if original_version != version:
+                    historic = conn.execute(
+                        "SELECT esquema FROM go_record_types WHERE nombre=%s AND version=%s",
+                        (name, original_version),
+                    ).fetchone()
+                    if not historic:
+                        raise InvalidProposal("No existe el esquema histórico del registro.")
+                    version, schema = original_version, historic[0]
                 if budget is not None and budget != original_budget:
                     raise InvalidProposal("La obra indicada no coincide con el registro original.")
                 budget = original_budget  # Conserva la obra aunque el usuario no repita su número.
@@ -434,9 +445,21 @@ def decide(identifier: str, confirm: bool, *, actor: str | None = None,
             phase = "decision_confirmed"
         else:
             current = _current_type(conn, name)
-            if not current or current[0] != version:
-                return {"phase": "stale", "reply": "Cambió la definición; revisá y proponé nuevamente."}
-            _values(data, current[1])
+            if action == "correct":
+                # La corrección pertenece a la versión original del evento,
+                # no a la última definición de la categoría.
+                historical = conn.execute(
+                    "SELECT esquema FROM go_record_types WHERE nombre=%s AND version=%s",
+                    (name, version),
+                ).fetchone()
+                if not historical:
+                    return {"phase": "stale", "reply": "No existe el esquema histórico; no se guardó la corrección."}
+                schema = historical[0]
+            else:
+                if not current or current[0] != version:
+                    return {"phase": "stale", "reply": "Cambió la definición; revisá y proponé nuevamente."}
+                schema = current[1]
+            _values(data, schema)
             obra_id = None
             if budget:
                 work = conn.execute("SELECT id FROM obras WHERE presupuesto=%s", (budget,)).fetchone()
@@ -445,9 +468,9 @@ def decide(identifier: str, confirm: bool, *, actor: str | None = None,
                 obra_id = work[0]
             if action == "correct":
                 original = conn.execute(
-                    "SELECT tipo,obra_id FROM go_record_events WHERE id=%s FOR UPDATE", (replaces,)
+                    "SELECT tipo,obra_id,version FROM go_record_events WHERE id=%s FOR UPDATE", (replaces,)
                 ).fetchone()
-                if not original or original != (name, obra_id):
+                if not original or original != (name, obra_id, version):
                     return {"phase": "mismatch", "reply": "El registro a corregir no coincide con la obra y categoría."}
                 already = conn.execute(
                     "SELECT 1 FROM go_record_events WHERE reemplaza=%s", (replaces,)
