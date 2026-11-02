@@ -223,6 +223,54 @@ def main() -> None:
     assert '"estado": "realizado"' in evidence
     assert '"estado": "previsto"' not in evidence
 
+    # A confirmed category may gain new attributes without invalidating
+    # corrections to immutable events created under an earlier schema.
+    historic_type = "versionado_control"
+    v1 = flexible.stage(
+        {"intent": "define_type", "record_type": historic_type,
+         "schema": {"detalle": {"tipo": "texto", "obligatorio": True}}},
+        "Definí control versionado con detalle",
+    )
+    assert flexible.decide(v1["proposal_id"], True)["phase"] == "decision_confirmed"
+    old = flexible.stage(
+        {"intent": "record", "record_type": historic_type, "budget": "1093",
+         "values": {"detalle": "Previsto"}},
+        "Registrá control previsto en obra 1093",
+    )
+    assert flexible.decide(old["proposal_id"], True)["phase"] == "decision_confirmed"
+    with psycopg.connect(os.environ["GO_DATABASE_URL"]) as conn:
+        old_id = conn.execute(
+            "SELECT id FROM go_record_events WHERE propuesta_id=%s",
+            (old["proposal_id"],),
+        ).fetchone()[0]
+
+    v2 = flexible.stage(
+        {"intent": "define_type", "record_type": historic_type,
+         "schema": {"detalle": {"tipo": "texto", "obligatorio": True},
+                    "inspector": {"tipo": "texto", "obligatorio": False}}},
+        "Agregá inspector a la categoría",
+    )
+    assert flexible.decide(v2["proposal_id"], True)["phase"] == "decision_confirmed"
+    old_correction = flexible.stage(
+        {"intent": "correct", "record_type": historic_type, "budget": "1093",
+         "replaces": str(old_id), "values": {"detalle": "Realizado"}},
+        "Corregí a realizado el control anterior de obra 1093",
+    )
+    assert flexible.decide(old_correction["proposal_id"], True)["phase"] == "decision_confirmed"
+    with psycopg.connect(os.environ["GO_DATABASE_URL"]) as conn:
+        assert conn.execute(
+            "SELECT version,datos,reemplaza FROM go_record_events WHERE propuesta_id=%s",
+            (old_correction["proposal_id"],),
+        ).fetchone() == (1, {"detalle": "Realizado"}, old_id)
+        assert conn.execute(
+            "SELECT version,datos FROM go_record_events WHERE id=%s",
+            (old_id,),
+        ).fetchone() == (1, {"detalle": "Previsto"})
+        assert conn.execute(
+            "SELECT MAX(version) FROM go_record_types WHERE nombre=%s",
+            (historic_type,),
+        ).fetchone() == (2,)
+
     print("GO_FLEXIBLE_CONFIRM_CONTRACT=passed_real_postgres16_no_oracle_no_inference")
 
 
