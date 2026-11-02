@@ -56,22 +56,18 @@ def check(env: dict[str, str] | None = None) -> None:
     if db_real.suffix.lower() not in (".db", ".sqlite", ".sqlite3"):
         raise StageConfigError("chat_database_file_required")
 
-    # Different database identities are mandatory, but privileges still need
-    # a live PostgreSQL SELECT-only check before enabling work reads.
-    def identity(name: str) -> tuple[str, str, str, str]:
-        try:
-            url = urlsplit(require(name))
-            port = str(url.port or 5432)
-        except ValueError as exc:
-            raise StageConfigError("invalid_" + name.lower()) from exc
-        if url.scheme not in ("postgres", "postgresql") or not url.hostname or not url.username or not url.path:
-            raise StageConfigError("invalid_" + name.lower())
-        return url.hostname, port, url.path, url.username
-
-    reader = identity("GO_WORK_READONLY_DSN")
-    writer = identity("GO_DATABASE_URL")
-    if reader[:3] != writer[:3] or reader[3] == writer[3]:
-        raise StageConfigError("separate_readonly_postgres_role_required")
+    # The staging process must not even possess the PostgreSQL writer DSN.
+    # The SELECT-only role still requires live privilege verification before use.
+    if cfg.get("GO_DATABASE_URL", "").strip():
+        raise StageConfigError("writer_dsn_forbidden_during_staging")
+    try:
+        url = urlsplit(require("GO_WORK_READONLY_DSN"))
+        port = url.port or 5432
+    except ValueError as exc:
+        raise StageConfigError("invalid_go_work_readonly_dsn") from exc
+    if (url.scheme not in ("postgres", "postgresql") or not url.hostname
+            or not url.username or not url.path or not 1 <= port <= 65535):
+        raise StageConfigError("invalid_go_work_readonly_dsn")
 
     for key in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "NVIDIA_API_KEY", "CLOUDFLARE_API_TOKEN"):
         if cfg.get(key, "").strip():
