@@ -14,6 +14,7 @@ WorkingDirectory=/opt/go-ute-iachat
 EnvironmentFile=/etc/go-ute/iachat-stage.env
 Environment=PYTHONUNBUFFERED=1
 ExecStartPre=/opt/go-ute-iachat/.venv/bin/python /opt/go-ute-iachat/scripts/check_shared_iachat_profile.py
+ExecStartPre=/opt/go-ute-iachat/.venv/bin/python /opt/go-ute-iachat/scripts/check_stage_readonly_db.py
 ExecStart=/opt/go-ute-iachat/.venv/bin/uvicorn iachat.app:app --host 127.0.0.1 --port 8021
 Restart=on-failure
 RestartSec=5
