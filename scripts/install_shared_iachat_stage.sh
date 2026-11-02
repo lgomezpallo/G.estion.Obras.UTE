@@ -72,7 +72,7 @@ rollback() {
       mv "$backup/previous-code" "$target"
     fi
     systemctl daemon-reload >/dev/null 2>&1 || true
-    # Restore the previous enablement state, including on a failed first install.
+    # Restore previous unit enablement after reverting its contents.
     systemctl disable go-ute-iachat-stage.service >/dev/null 2>&1 || true
     if [[ "$unit_was_enabled" == 1 ]]; then
       systemctl enable go-ute-iachat-stage.service >/dev/null 2>&1 || true
@@ -149,9 +149,10 @@ systemctl start go-ute-iachat-stage.service
 
 healthy=0
 for attempt in $(seq 1 20); do
-  # A JSON body alone is not proof of HTTP 200. Capture status separately.
+  # A valid JSON body is insufficient: require HTTP 200, too.
   if response=$(curl --silent --show-error --max-time 2 --write-out '\n%{http_code}' http://127.0.0.1:8021/health 2>/dev/null) &&
-    [[ ${response##*
+    [[ ${response##*$'\n'} == 200 ]] &&
+    printf '%s' "${response%$'\n'*}" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x.get("status")=="ok" and x.get("component")=="iachat" and x.get("storage")=="sqlite"'; then
     healthy=1
     break
   fi
@@ -160,31 +161,8 @@ done
 [[ "$healthy" == 1 ]] || fail health_8021_not_ok
 ss -ltnH | awk '$4 ~ /127\.0\.0\.1:8021$/ {found=1} END {exit !found}' || fail stage_not_listening_on_loopback
 [[ $(systemctl is-active go-ute-iachat-stage.service) == active ]] || fail stage_service_not_active
-# A successful start must survive a reboot; enabling is done only AFTER health.
+# Only enable automatic restart after successful HTTP and socket checks.
 systemctl enable go-ute-iachat-stage.service
 systemctl is-enabled --quiet go-ute-iachat-stage.service || fail stage_not_enabled
 trap - ERR
 printf 'GO_STAGE_INSTALL=health_200_verified_enabled profile=go-ute port=8021 backup=%s\n' "$backup"
-\n'} == 200 ]] &&
-    printf '%s' "${response%
-    healthy=1
-    break
-  fi
-  sleep 1
-done
-[[ "$healthy" == 1 ]] || fail health_8021_not_ok
-ss -ltnH | awk '$4 ~ /127\.0\.0\.1:8021$/ {found=1} END {exit !found}' || fail stage_not_listening_on_loopback
-[[ $(systemctl is-active go-ute-iachat-stage.service) == active ]] || fail stage_service_not_active
-trap - ERR
-printf 'GO_STAGE_INSTALL=health_200_verified profile=go-ute port=8021 backup=%s\n' "$backup"
-\n'*}" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x.get("status")=="ok" and x.get("component")=="iachat" and x.get("storage")=="sqlite"'; then
-    healthy=1
-    break
-  fi
-  sleep 1
-done
-[[ "$healthy" == 1 ]] || fail health_8021_not_ok
-ss -ltnH | awk '$4 ~ /127\.0\.0\.1:8021$/ {found=1} END {exit !found}' || fail stage_not_listening_on_loopback
-[[ $(systemctl is-active go-ute-iachat-stage.service) == active ]] || fail stage_service_not_active
-trap - ERR
-printf 'GO_STAGE_INSTALL=health_200_verified profile=go-ute port=8021 backup=%s\n' "$backup"
