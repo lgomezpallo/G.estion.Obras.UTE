@@ -113,10 +113,10 @@ except stage.StageConfigError as exc:
 print("GO_STAGE_ENV_PREFLIGHT=passed_no_secrets_printed")
 PY
 chmod 755 "$candidate"
-python3 -m venv "$candidate/.venv"
-"$candidate/.venv/bin/python" -m pip install --disable-pip-version-check --quiet "$candidate"
-"$candidate/.venv/bin/python" -c 'from importlib.util import find_spec; assert find_spec("iachat.app") and find_spec("go_ute.flexible")' || fail installed_engine_import_paths_missing
-
+# Python venv entrypoints embed absolute paths in their shebangs. Creating
+# .venv in the temporary candidate and then moving it to /opt breaks uvicorn
+# (and pip), even if imports succeeded before the move. Build only at the
+# FINAL path, while rollback is armed, so systemd can execute the entrypoint.
 if [[ -e "$unit" ]]; then
   cp -a "$unit" "$backup/previous-unit"
   previous_unit=1
@@ -127,6 +127,13 @@ if [[ -e "$target" ]]; then
 fi
 mv "$candidate" "$target"
 activated=1
+python3 -m venv "$target/.venv"
+"$target/.venv/bin/python" -m pip install --disable-pip-version-check --quiet "$target"
+"$target/.venv/bin/python" -c 'from importlib.util import find_spec; assert find_spec("iachat.app") and find_spec("go_ute.flexible")' || fail installed_engine_import_paths_missing
+# Verify the actual systemd entrypoint exists and its interpreter points to
+# the final installation, not the temporary candidate directory.
+[[ -x "$target/.venv/bin/uvicorn" ]] || fail uvicorn_entrypoint_missing
+[[ $(head -n 1 "$target/.venv/bin/uvicorn") == "#!$target/.venv/bin/python"* ]] || fail uvicorn_entrypoint_wrong_venv
 install -o root -g root -m 0644 "$target/go-ute-iachat-stage.service" "$unit"
 systemctl daemon-reload
 systemctl start go-ute-iachat-stage.service
