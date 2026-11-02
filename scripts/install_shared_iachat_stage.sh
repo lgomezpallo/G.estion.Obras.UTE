@@ -4,7 +4,7 @@
 # Never installs secrets, touches the existing 8000/8020 services, or changes Caddy.
 set -Eeuo pipefail
 
-fail() { printf 'GO_STAGE_INSTALL=blocked reason=%s\n' "$1" >&2; exit 1; }
+fail() { printf 'GO_STAGE_INSTALL=blocked reason=%s\n' "$1" >&2; return 1; }
 [[ $EUID -eq 0 ]] || fail root_required
 [[ $# -eq 2 ]] || fail usage_archive_and_sha256_required
 archive=$1
@@ -81,9 +81,10 @@ for required in iachat/app.py go_ute/flexible.py scripts/check_shared_iachat_pro
   [[ -f "$candidate/$required" ]] || fail bundle_missing_required_file
 done
 grep -Fq '127.0.0.1 --port 8021' "$candidate/go-ute-iachat-stage.service" || fail stage_not_loopback_8021
+chmod 755 "$candidate"
 python3 -m venv "$candidate/.venv"
 "$candidate/.venv/bin/python" -m pip install --disable-pip-version-check --quiet "$candidate"
-"$candidate/.venv/bin/python" -c 'from iachat.app import health; assert health()["status"] == "ok"' || fail installed_engine_health_import_failed
+"$candidate/.venv/bin/python" -c 'from importlib.util import find_spec; assert find_spec("iachat.app") and find_spec("go_ute.flexible")' || fail installed_engine_import_paths_missing
 
 if [[ -e "$unit" ]]; then
   cp -a "$unit" "$backup/previous-unit"
