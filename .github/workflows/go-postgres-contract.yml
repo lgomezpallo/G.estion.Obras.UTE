@@ -2,11 +2,11 @@ name: G.O. contrato real PostgreSQL (aislado)
 on:
   push:
     branches: [ci/go-postgres-contract-20261031]
-    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py, go_ute/flexible.py, migrations/007_flexible_actor_scope.sql, scripts/check_shared_iachat_profile.py, tests/test_shared_iachat_stage.py]
+    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py, go_ute/flexible.py, migrations/007_flexible_actor_scope.sql, scripts/check_shared_iachat_profile.py, scripts/install_shared_iachat_stage.sh, tests/test_shared_iachat_stage.py]
   workflow_dispatch:
   pull_request:
     branches: [main]
-    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py, go_ute/flexible.py, migrations/007_flexible_actor_scope.sql, scripts/check_shared_iachat_profile.py, deploy/go-ute-iachat-stage.service]
+    paths: [.github/workflows/go-postgres-contract.yml, scripts/go_flexible_confirm_contract.py, go_ute/flexible.py, migrations/007_flexible_actor_scope.sql, scripts/check_shared_iachat_profile.py, scripts/install_shared_iachat_stage.sh, deploy/go-ute-iachat-stage.service]
 permissions:
   contents: read
 jobs:
@@ -77,6 +77,8 @@ jobs:
           # pip fails before service installation with multiple top-level packages.
           printf '\n[tool.setuptools.packages.find]\ninclude = ["iachat*", "go_ute*"]\n' >> go-stage-bundle/pyproject.toml
           cp scripts/check_shared_iachat_profile.py go-stage-bundle/scripts/
+          cp scripts/install_shared_iachat_stage.sh go-stage-bundle/scripts/
+          bash -n go-stage-bundle/scripts/install_shared_iachat_stage.sh
           # The shared IAchat action adapter imports the EXISTING G.O. ledger
           # when a proposal is enabled. Ship only that ledger and its two
           # existing dependencies, not the old G.O. UI/server skeleton.
@@ -87,6 +89,7 @@ jobs:
           test "$(cat go-stage-bundle/SHARED_ENGINE_SHA)" = '645c0a69f4767a9166cd8719bb5dee91d417aa85'
           test -f go-stage-bundle/iachat/app.py
           test -f go-stage-bundle/scripts/check_shared_iachat_profile.py
+          test -f go-stage-bundle/scripts/install_shared_iachat_stage.sh
           grep -Fq 'ExecStartPre=/opt/go-ute-iachat/.venv/bin/python /opt/go-ute-iachat/scripts/check_shared_iachat_profile.py' go-stage-bundle/go-ute-iachat-stage.service
           PYTHONPATH=go-stage-bundle python -c 'from iachat.backend import RouterFirstBackend; assert RouterFirstBackend'
           # Import the actual packaged sources from OUTSIDE the checkout:
