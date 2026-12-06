@@ -1,0 +1,50 @@
+name: G.O. contrato Router sin inferencia
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    environment: go-ute-oracle
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verificar autenticación y contrato local sin invocar modelos
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          bash scripts/oracle_ssh_preflight.sh --connect
+          bash scripts/oracle_ssh_exec.sh <<'REMOTE'
+          set -euo pipefail
+          test "$(systemctl is-active go-ute)" = active
+          test "$(systemctl is-active router)" = active
+          sudo -n -u go-ute bash -se <<'CHECK'
+          set -euo pipefail
+          set -a
+          . /etc/go-ute/app.env
+          set +a
+          cd /opt/go-ute
+          /opt/go-ute/.venv/bin/python - <<'PY'
+          import os
+          from go_ute.router import probe_contract
+          # Nunca llamar a answer() desde este workflow: podría activar inferencia
+          # y facturación de un proveedor todavía no autorizado.
+          result = probe_contract()
+          print("GO_ROUTER_CONTRACT status=" + str(result["status"])
+                + " anonymous_http=" + str(result.get("anonymous_http", "-"))
+                + " authorized_http=" + str(result.get("authorized_http", "-")))
+          print("GO_ROUTER_GATE " +
+                ("enabled" if os.getenv("GO_ROUTER_ENABLED") == "1" else "disabled"))
+          if result["status"] != "verified":
+              raise SystemExit("ERROR: contrato local G.O. -> Router no verificado")
+          print("OK: autenticación y validación HTTP verificadas; 0 inferencias ejecutadas.")
+          PY
+          CHECK
+          REMOTE

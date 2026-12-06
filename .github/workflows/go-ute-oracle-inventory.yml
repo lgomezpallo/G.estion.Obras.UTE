@@ -1,0 +1,45 @@
+name: G.O. inventario previo a instalacion
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventario:
+    runs-on: ubuntu-latest
+    environment: go-ute-oracle
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Consultar requisitos de G.O. sin modificar Oracle
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          bash scripts/oracle_ssh_preflight.sh --connect
+          bash scripts/oracle_ssh_exec.sh <<'REMOTE'
+          set -euo pipefail
+          echo "=== Servicios de G.O. y sus dependencias ==="
+          for svc in go-ute router postgresql caddy; do
+            printf "%s: " "$svc"
+            systemctl is-active "$svc" 2>/dev/null || true
+          done
+          echo "=== Ejecutables ==="
+          for cmd in python3 git psql pg_isready caddy; do
+            command -v "$cmd" || true
+          done
+          echo "=== Puertos 8010 8020 5432 80 443 ==="
+          ss -ltnH | awk '$4 ~ /:(8010|8020|5432|80|443)$/ {print $4}' | sort -u
+          echo "=== Directorio G.O. ==="
+          if test -e "$HOME/Proyecto/Aplicaciones/GestionObrasUTE"; then echo "Ya existe"; else echo "Aun no existe"; fi
+          echo "=== Health de dependencias ==="
+          curl -fsS --max-time 3 http://127.0.0.1:8010/health || true
+          printf '\n'
+          curl -fsS --max-time 3 http://127.0.0.1:8020/health || true
+          printf '\n'
+          echo "=== Inventario terminado, sin cambios ==="
+          REMOTE

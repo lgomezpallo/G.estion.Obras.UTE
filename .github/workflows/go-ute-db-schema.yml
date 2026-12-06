@@ -1,0 +1,76 @@
+name: G.O. aplicar esquema PostgreSQL
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: go-ute-db-migrations
+  cancel-in-progress: false
+jobs:
+  migracion:
+    runs-on: ubuntu-latest
+    environment: go-ute-oracle
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verificar y aplicar tablas iniciales de G.O.
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          bash scripts/oracle_ssh_preflight.sh --connect
+          bash scripts/oracle_ssh_exec.sh <<'REMOTE'
+          set -euo pipefail
+          test "$(systemctl is-active postgresql)" = active || { echo "::error::PostgreSQL inactivo antes de la migración"; exit 1; }
+          sudo -n test -f /etc/go-ute/db.env || { echo "::error::Root no encuentra archivo privado de conexión DB"; exit 1; }
+          echo "OK: archivo privado de BD comprobado con permisos de administrador"
+          root="$HOME/Proyecto/Aplicaciones/GestionObrasUTE"
+          test -d "$root/.git" || { echo "::error::No está clonado G.O."; exit 1; }
+          test -z "$(git -C "$root" status --porcelain)" || { echo "::error::Repositorio G.O. tiene archivos modificados"; git -C "$root" status --short; exit 1; }
+          echo "OK: directorio Git limpio"
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          ssh-keyscan -T 10 -t ed25519 github.com 2>/dev/null > "$tmp" || { echo "::error::No se pudo consultar la clave pública del host GitHub"; exit 1; }
+          test "$(ssh-keygen -lf "$tmp" -E sha256 | awk '{print $2}' | head -1)" = 'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU' || { echo "::error::No coincide huella SSH de GitHub"; exit 1; }
+          echo "OK: huella SSH GitHub validada"
+          key="$HOME/.ssh/go_ute_repo_readonly"
+          GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$tmp" git -C "$root" pull --ff-only origin main
+          test -f "$root/migrations/001_initial.sql" || { echo "::error::No llegó la migración 001 al servidor"; exit 1; }
+          test -x "$root/.venv/bin/python" || { echo "::error::Entorno Python de G.O. no disponible"; exit 1; }
+          # Solo el proceso root lee la contraseña; el script no imprime secretos.
+          sudo -n env GOU_ROOT="$root" bash -se <<'DB'
+          set -euo pipefail
+          set -a
+          . /etc/go-ute/db.env
+          set +a
+          "$GOU_ROOT/.venv/bin/python" - <<'PY'
+          import os
+          from pathlib import Path
+          import psycopg
+          schema=Path(os.environ["GOU_ROOT"])/"migrations/001_initial.sql"
+          with psycopg.connect(os.environ["GO_DATABASE_URL"], connect_timeout=5) as conn:
+              conn.execute(schema.read_text(encoding="utf-8"))
+              tables={r[0] for r in conn.execute("select table_name from information_schema.tables where table_schema=current_schema() and table_name in ('obras','propuestas','movimientos')")}
+              assert tables=={"obras","propuestas","movimientos"},f"Faltan tablas: {tables}"
+              # Prueba real de escritura y lectura revertida: no queda dato de ejemplo.
+              # SAVEPOINT permite revertir sólo la fila de prueba con psycopg 3.
+              conn.execute("SAVEPOINT go_ute_smoketest")
+              try:
+                  conn.execute("insert into obras (presupuesto,direccion) values (%s,%s)",("999999-PRUEBA-GO","PRUEBA TEMPORAL"))
+                  got=conn.execute("select direccion from obras where presupuesto=%s",("999999-PRUEBA-GO",)).fetchone()
+                  assert got and got[0]=="PRUEBA TEMPORAL"
+              finally:
+                  conn.execute("ROLLBACK TO SAVEPOINT go_ute_smoketest")
+                  conn.execute("RELEASE SAVEPOINT go_ute_smoketest")
+              assert conn.execute("select count(*) from obras where presupuesto=%s",("999999-PRUEBA-GO",)).fetchone()[0]==0
+          print("OK: Tablas G.O. disponibles; escritura/lectura verificada; fila de prueba revertida.")
+          PY
+          DB
+          test "$(systemctl is-active postgresql)" = active
+          echo "OK: Migración G.O. terminada."
+          REMOTE

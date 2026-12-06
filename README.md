@@ -3,11 +3,18 @@
 Aplicación **independiente** para seguimiento conversacional de obras pluviales.
 
 ## Contrato de independencia
-- Código, configuración, usuarios, PWA, base PostgreSQL, documentos y servicio propios.
-- El **Router principal** es el único servicio que G.O. puede compartir con IAchat.
+- Código, configuración, usuarios, PWA, base PostgreSQL, documentos, servicio y **despliegue** propios: este repositorio contiene sus propios workflows de operación y su propio entorno de secretos de GitHub (`go-ute-oracle`).
+- El **Router principal** es el único servicio que G.O. comparte con IAchat, con token propio de G.O.
 - No copiar claves, conversaciones, base SQLite ni endpoints administrativos de IAchat.
 - No habilitar proveedores pagos ni fallback comercial; política de gratuidad falla cerrada.
-- No modificar IAchat ni Router para desplegar G.O.
+- Ningún workflow de este repositorio exige que IAchat esté activo ni modifica sus servicios.
+
+## Independencia de operación (06/12/2026)
+
+- Los workflows de despliegue y administración de G.O. (`go-ute-*.yml`) se movieron a este repositorio. Ya no se opera G.O. desde el repositorio de IAchat.
+- Los secretos de Oracle son propios de este repositorio, en el entorno `go-ute-oracle`. Ver [docs/ORACLE_ACCESS.md](docs/ORACLE_ACCESS.md).
+- Las comprobaciones de "IAchat activo" se retiraron de los workflows: que IAchat esté caído ya no bloquea una migración, una instalación ni un despliegue de G.O.
+- Guía de operación y orden de ejecución: [docs/OPERACION_ORACLE.md](docs/OPERACION_ORACLE.md).
 
 ## Objetivo de primera instalación
 PWA accesible por HTTPS desde Chrome, chat con contexto, registro consultable en PostgreSQL y confirmación explícita de documentos y asociaciones ambiguas.
@@ -17,7 +24,7 @@ PWA accesible por HTTPS desde Chrome, chat con contexto, registro consultable en
 - El diagnóstico GitHub Actions de IAchat confirmó conectividad SSH hacia Oracle, IAchat y Router activos.
 - Existe un paquete local de prototipo de G.O., **aún no publicado aquí**.
 - G.O. aún **no está instalado** ni tiene URL pública verificada.
-- El acceso SSH de IAchat utiliza secretos de su entorno **oracle-production**; no se asume que estén presentes en este repositorio.
+- El acceso SSH se configuró originalmente con los secretos del repositorio de IAchat; desde el 06/12/2026 G.O. usa su propio entorno `go-ute-oracle` en este repositorio (ver [docs/ORACLE_ACCESS.md](docs/ORACLE_ACCESS.md)).
 
 ## Próximos hitos
 1. Importar y versionar prototipo y pruebas de G.O. en este repositorio.
@@ -51,7 +58,7 @@ python -m uvicorn go_ute.app:app --host 127.0.0.1 --port 8020
 - **Código:** WebAuthn/passkeys implementado con verificación criptográfica, challenge de 5 minutos, protección contra reutilización, cookies HttpOnly/Secure y alta inicial de un solo uso. Se corrigió el error de variable indefinida que impedía completar el login.
 - **Pruebas CI:** [ejecución 40671769723](https://github.com/lgomezpallo/G.estion.Obras.UTE/actions/runs/40671769723) aprobada con **41 pruebas** (1 advertencia de dependencias). Las pruebas de WebAuthn usan dobles de prueba; no equivalen a una autenticación biométrica real desde Android.
 - **Router grande:** deshabilitado por defecto. Sólo se invoca cuando `GO_ROUTER_ENABLED=1` y se han validado previamente contrato, credenciales y política de gratuidad. Las pruebas de Router son simuladas.
-- **Despliegue:** el workflow administrativo de IAchat comprueba G.O. periódicamente, prueba el código y aplica la migración de autenticación. No cambia el servicio público mientras no haya una passkey registrada o un código inicial vigente creado desde Oracle. No se generan ni publican códigos en GitHub Actions.
+- **Despliegue:** el workflow `G.O. desplegar acceso con huella` de este repositorio comprueba G.O. cada 10 minutos, prueba el código y aplica la migración de autenticación (ver [docs/OPERACION_ORACLE.md](docs/OPERACION_ORACLE.md)). No cambia el servicio público mientras no haya una passkey registrada o un código inicial vigente creado desde Oracle. No se generan ni publican códigos en GitHub Actions.
 - **Pendiente para acceso real:** completar alta inicial por terminal privada de Oracle, verificar logs de despliegue y probar en Chrome/Android. No considerar publicada ni lista una PWA por aprobar CI.
 
 ### Alta inicial segura (una sola vez)

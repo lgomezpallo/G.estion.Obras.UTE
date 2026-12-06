@@ -1,0 +1,39 @@
+name: G.O. comprobar PostgreSQL en Oracle
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    environment: go-ute-oracle
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Diagnóstico de PostgreSQL sin cambios
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          bash scripts/oracle_ssh_preflight.sh --connect
+          bash scripts/oracle_ssh_exec.sh <<'REMOTE'
+          set -euo pipefail
+          echo '=== Ubuntu ==='
+          . /etc/os-release; printf '%s %s\n' "$ID" "$VERSION_ID"
+          echo '=== Permisos sudo sin contraseña ==='
+          if sudo -n true 2>/dev/null; then echo 'sudo: disponible'; else echo 'sudo: requiere autorización'; fi
+          echo '=== Paquetes instalados ==='
+          dpkg-query -W -f='${Package} ${Status} ${Version}\n' 'postgresql*' 2>/dev/null | grep 'install ok installed' || true
+          echo '=== Clusters existentes ==='
+          if command -v pg_lsclusters >/dev/null; then pg_lsclusters; else echo 'pg_lsclusters ausente'; fi
+          echo '=== Ocupación de disco ==='
+          df -h / /var/lib 2>/dev/null || true
+          echo '=== PostgreSQL red ==='
+          ss -lntH | awk '$4 ~ /:5432$/ {print $4}' || true
+          echo '=== Fin del diagnóstico (solo lectura) ==='
+          REMOTE
