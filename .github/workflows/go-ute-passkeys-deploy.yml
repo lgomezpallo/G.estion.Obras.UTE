@@ -29,13 +29,18 @@ jobs:
           bash scripts/oracle_ssh_preflight.sh --connect
           bash scripts/oracle_ssh_exec.sh <<'REMOTE'
           set -euo pipefail
+          echo "GO_PRE remote=connected user=$(id -un) home=$HOME"
           root="$HOME/Proyecto/Aplicaciones/GestionObrasUTE"
-          test -d "$root/.git"
-          test -z "$(git -C "$root" status --porcelain)"
+          test -d "$root/.git" || { echo "ERROR: no existe $root/.git en Oracle"; exit 1; }
+          dirty="$(git -C "$root" status --porcelain 2>&1 || true)"
+          test -z "$dirty" || { echo 'ERROR: el repo de Oracle tiene cambios locales; no se despliega'; printf '%s\n' "$dirty" | head -20; exit 1; }
+          echo 'GO_PRE repo=clean'
           tmp="$(mktemp)"
           trap 'rm -f "$tmp"' EXIT
-          ssh-keyscan -T 10 -t ed25519 github.com 2>/dev/null > "$tmp"
-          test "$(ssh-keygen -lf "$tmp" -E sha256 | awk '{print $2}' | head -1)" = 'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU'
+          ssh-keyscan -T 10 -t ed25519 github.com 2>/dev/null > "$tmp" || { echo 'ERROR: ssh-keyscan a github.com no respondió desde Oracle'; exit 1; }
+          got="$(ssh-keygen -lf "$tmp" -E sha256 | awk '{print $2}' | head -1)"
+          test "$got" = 'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU' || { echo "ERROR: huella de github.com = $got"; exit 1; }
+          echo 'GO_PRE github_hostkey=ok'
           GIT_SSH_COMMAND="ssh -i $HOME/.ssh/go_ute_repo_readonly -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$tmp" git -C "$root" pull --ff-only origin main
           test -f "$root/migrations/002_passkeys.sql"
           revision="$(git -C "$root" rev-parse HEAD)"
