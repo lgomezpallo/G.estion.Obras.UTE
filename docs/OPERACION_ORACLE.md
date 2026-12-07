@@ -1,5 +1,14 @@
 # Operación de G.O. en Oracle
 
+> **Estado (07/12/2026): estos workflows están desactivados.** La app que se
+> usa hoy está publicada en Freebuff Sites
+> (`https://gestion-de-obras-fx28wd.freebuff.site/`), no en Oracle. Los
+> workflows `go-ute-*.yml` y `oracle-go-check.yml` se movieron a
+> [`legado/oracle/workflows/`](../legado/oracle/workflows/) para que GitHub no
+> los ejecute; se conservan como referencia. La VM de Oracle no tiene G.O.
+> instalado y no es el despliegue de la app.
+
+
 G.O. se opera desde este repositorio. Los workflows de `.github/workflows/`
 hablan con Oracle usando el entorno `go-ute-oracle` (ver
 [ORACLE_ACCESS.md](ORACLE_ACCESS.md)) y la huella fijada del servidor.

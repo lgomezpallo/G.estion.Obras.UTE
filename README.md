@@ -15,6 +15,7 @@ Aplicación **independiente** para seguimiento conversacional de obras pluviales
 - Los secretos de Oracle son propios de este repositorio, en el entorno `go-ute-oracle`. Ver [docs/ORACLE_ACCESS.md](docs/ORACLE_ACCESS.md).
 - Las comprobaciones de "IAchat activo" se retiraron de los workflows: que IAchat esté caído ya no bloquea una migración, una instalación ni un despliegue de G.O.
 - Guía de operación y orden de ejecución: [docs/OPERACION_ORACLE.md](docs/OPERACION_ORACLE.md).
+- **Estado (07/12/2026):** la app en uso está publicada en Freebuff Sites (`https://gestion-de-obras-fx28wd.freebuff.site/`), no en Oracle. Los workflows de Oracle quedaron desactivados en [`legado/oracle/`](legado/oracle/).
 
 ## Objetivo de primera instalación
 PWA accesible por HTTPS desde Chrome, chat con contexto, registro consultable en PostgreSQL y confirmación explícita de documentos y asociaciones ambiguas.
