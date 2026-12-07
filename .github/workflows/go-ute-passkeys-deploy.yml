@@ -31,7 +31,15 @@ jobs:
           set -euo pipefail
           echo "GO_PRE remote=connected user=$(id -un) home=$HOME"
           root="$HOME/Proyecto/Aplicaciones/GestionObrasUTE"
-          test -d "$root/.git" || { echo "ERROR: no existe $root/.git en Oracle"; exit 1; }
+          if [ ! -d "$root/.git" ]; then
+            echo "ERROR: no existe $root/.git en Oracle"
+            for d in "$root" $(find "$HOME" /opt /srv -maxdepth 5 -type d -name GestionObrasUTE -print 2>/dev/null || true); do
+              echo "candidato: $(printf '%s' "$d" | sed "s|^$HOME|~|") git=$( [ -d "$d/.git" ] && echo si || echo no )"
+            done
+            if [ -d /opt/go-ute ]; then echo '/opt/go-ute: existe'; else echo '/opt/go-ute: no existe'; fi
+            if [ -e /etc/systemd/system/go-ute.service ]; then echo 'unit go-ute: existe'; else echo 'unit go-ute: no existe'; fi
+            exit 1
+          fi
           dirty="$(git -C "$root" status --porcelain 2>&1 || true)"
           test -z "$dirty" || { echo 'ERROR: el repo de Oracle tiene cambios locales; no se despliega'; printf '%s\n' "$dirty" | head -20; exit 1; }
           echo 'GO_PRE repo=clean'
