@@ -4,8 +4,6 @@
 name: G.O. desplegar acceso con huella
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '*/10 * * * *'
 permissions:
   contents: read
 concurrency:

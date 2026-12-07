@@ -40,10 +40,11 @@ hablan con Oracle usando el entorno `go-ute-oracle` (ver
     (ver README, sección de alta inicial).
 11. `go-ute-check-private-integration` y `go-ute-passkeys-deploy`.
 
-## Despliegue continuo
+## Despliegue manual
 
-`go-ute-passkeys-deploy.yml` corre por `workflow_dispatch` y por `schedule`
-cada 10 minutos. En cada corrida actualiza el clon de Oracle con
+`go-ute-passkeys-deploy.yml` corre solo por `workflow_dispatch`, a mano, sin
+cron. Se lo ejecuta cuando hay cambios para publicar. En cada corrida actualiza
+el clon de Oracle con
 `git pull --ff-only origin main`, compara la revisión con
 `/var/lib/go-ute/deployed-revision` y, si cambió, instala dependencias, corre
 las pruebas, aplica migraciones, reinicia el servicio y revierte el código si el
@@ -66,10 +67,13 @@ lado para no tener dos desplegadores sobre el mismo servicio:
 3. En el repositorio de IAchat, deshabilitar todos los workflows
    `.github/workflows/go-ute-*.yml` (Actions → workflow → `···` → *Disable
    workflow*).
-4. Recién entonces confiar en el `schedule` de este repositorio.
+4. Recién entonces usar `G.O. desplegar acceso con huella` como único
+desplegador. Aquí no hay `schedule`: cada despliegue se lanza a mano.
 
-Mientras ambos estén activos, los dos corren cada 10 minutos sobre el mismo
-`/opt/go-ute`; el `concurrency` de cada repositorio no los coordina entre sí.
+Los workflows del repositorio de IAchat sí corren por cron; mientras sigan
+activos, sus corridas y un despliegue manual de este repositorio pueden pisarse
+sobre el mismo `/opt/go-ute`, porque el `concurrency` de cada repositorio no los
+coordina entre sí.
 
 ## Router
 
