@@ -14,4 +14,13 @@ done
 command -v python3
 command -v psql || true
 test ! -e /etc/systemd/system/go-ute.service || echo "G.O. ya tiene servicio"
+# Dónde vive realmente el código: el despliegue lo busca en
+# $HOME/Proyecto/Aplicaciones/GestionObrasUTE. Solo lectura.
+printf 'usuario: %s home: %s\n' "$(id -un)" "$HOME"
+printf 'usuarios en /home: %s\n' "$(ls -1 /home 2>/dev/null | tr '\n' ' ')"
+found="$(find /home /opt /srv -maxdepth 6 -type d -name GestionObrasUTE -print 2>/dev/null | head -5 || true)"
+printf 'GestionObrasUTE en disco: %s\n' "${found:-no encontrado}"
+if [ -d /opt/go-ute ]; then echo '/opt/go-ute: existe'; else echo '/opt/go-ute: no existe'; fi
+if [ -e /etc/systemd/system/go-ute.service ]; then echo 'unit go-ute: existe'; else echo 'unit go-ute: no existe'; fi
+printf 'revision desplegada: %s\n' "$(sudo -n cat /var/lib/go-ute/deployed-revision 2>/dev/null | head -1 || true)"
 REMOTE
