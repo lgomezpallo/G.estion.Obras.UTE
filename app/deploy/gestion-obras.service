@@ -1,0 +1,24 @@
+[Unit]
+Description=Gestión de Obras (app propia)
+Documentation=https://github.com/lgomezpallo/G.estion.Obras.UTE/blob/main/docs/APP_EN_ORACLE.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=obras
+Group=obras
+WorkingDirectory=/opt/gestion-obras
+EnvironmentFile=/etc/gestion-obras/app.env
+ExecStart=/usr/bin/python3 /opt/gestion-obras/servidor.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/gestion-obras
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

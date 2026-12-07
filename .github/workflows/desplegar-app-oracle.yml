@@ -1,0 +1,75 @@
+name: Desplegar la app en Oracle
+
+# Publica en la VM la app propia (servidor.py + frontend) y la deja servida por
+# HTTPS con Caddy. Es el reemplazo del hosting de Freebuff Sites: el código vive
+# en este repositorio, la base vive en Google Drive y el proceso corre en Oracle.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dominio:
+        description: "Dominio para HTTPS (vacío: se arma con la IP pública y sslip.io)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "scripts/desplegar_app_oracle.sh"
+      - ".github/workflows/desplegar-app-oracle.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desplegar-app-oracle
+  cancel-in-progress: false
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    environment: go-ute-oracle
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Comprobar acceso SSH a Oracle
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: bash scripts/oracle_ssh_preflight.sh --connect
+
+      - name: Empaquetar la app
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -C app -czf "$RUNNER_TEMP/gestion-obras-app.tgz" .
+          ls -l "$RUNNER_TEMP/gestion-obras-app.tgz"
+          tar -tzf "$RUNNER_TEMP/gestion-obras-app.tgz" | head -20
+
+      - name: Instalar en Oracle y publicar
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          APP_DOMINIO: ${{ inputs.dominio || vars.APP_DOMINIO }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: bash scripts/desplegar_app_oracle.sh "$RUNNER_TEMP/gestion-obras-app.tgz"
+
+      - name: Recordar qué quedó publicado
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### App de Gestión de Obras"
+            echo ""
+            echo "- Código: este repositorio, carpeta \`app/\`."
+            echo "- Datos: Google Drive si está conectado; copia local en \`/var/lib/gestion-obras\`."
+            echo "- Revisá el resumen del paso anterior para ver la URL final."
+          } >> "$GITHUB_STEP_SUMMARY"
