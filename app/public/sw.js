@@ -9,7 +9,7 @@
  * - El POST de /compartir (menú «Compartir» del teléfono) guarda el archivo y
  *   redirige a /?compartido=1; la app lo levanta desde src/lib/compartir.ts.
  */
-const VERSION = 'v2'
+const VERSION = 'v3'
 const SHELL = `gestion-obras-shell-${VERSION}`
 const ASSETS = `gestion-obras-assets-${VERSION}`
 /** Archivo compartido desde WhatsApp (misma clave en src/lib/compartir.ts). */
@@ -20,9 +20,9 @@ const SHELL_URLS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/icon-192.png',
-  '/icon-512.png',
-  '/apple-touch-icon.png',
+  '/icon-192-rojo.png',
+  '/icon-512-rojo.png',
+  '/apple-touch-icon-rojo.png',
 ]
 
 self.addEventListener('install', (e) => {

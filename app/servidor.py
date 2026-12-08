@@ -1190,7 +1190,13 @@ class Manejador(BaseHTTPRequestHandler):
             if tipo.startswith("text/") or tipo == "application/json":
                 tipo += "; charset=utf-8"
         cache = "no-store" if destino.name in ("index.html", "sw.js", "manifest.webmanifest") else "public, max-age=31536000, immutable"
-        if destino.name in ("favicon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"):
+        if destino.name in (
+            "favicon-rojo.svg",
+            "apple-touch-icon-rojo.png",
+            "icon-192-rojo.png",
+            "icon-512-rojo.png",
+            "icon-maskable-512-rojo.png",
+        ):
             cache = "public, max-age=86400"
         cuerpo = destino.read_bytes()
         self.send_response(200)
