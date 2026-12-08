@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import re
 import threading
 from urllib.parse import urlsplit
 
@@ -181,7 +182,8 @@ def test_sirve_la_app_y_los_assets(app):
     assert b"<div id=\"root\">" in cuerpo
     assert b"/assets/index-" in cuerpo
 
-    estado, cuerpo, cabeceras = pedir(puerto, "GET", "/assets/index-B4mLV-fm.js")
+    ruta_js = re.search(rb"/assets/index-[A-Za-z0-9_-]+\.js", cuerpo).group(0).decode()
+    estado, cuerpo, cabeceras = pedir(puerto, "GET", ruta_js)
     assert estado == 200
     assert "immutable" in cabeceras["cache-control"]
     assert len(cuerpo) > 100000
