@@ -16,7 +16,7 @@ Aplicación **independiente** para seguimiento conversacional de obras pluviales
 - Las comprobaciones de "IAchat activo" se retiraron de los workflows: que IAchat esté caído ya no bloquea una migración, una instalación ni un despliegue de G.O.
 - Guía de operación y orden de ejecución: [docs/OPERACION_ORACLE.md](docs/OPERACION_ORACLE.md).
 - **Estado (07/12/2026):** hasta hoy la app en uso se servía desde Freebuff Sites (`https://gestion-de-obras-fx28wd.freebuff.site/`). Los workflows de la instalación Python quedaron desactivados en [`legado/oracle/`](legado/oracle/).
-- **App propia (07/12/2026):** la app —el mismo frontend que se usa hoy más su servidor— vive en [`app/`](app/) y se publica en la VM de Oracle con [`desplegar-app-oracle.yml`](.github/workflows/desplegar-app-oracle.yml). Código en este repositorio, datos en Google Drive, proceso en Oracle; no depende de Freebuff para seguir funcionando. Ver [docs/APP_EN_ORACLE.md](docs/APP_EN_ORACLE.md).
+- **App propia (07/12/2026):** la app —el mismo frontend que se usa hoy más su servidor— vive en [`app/`](app/) y se publica en la VM de Oracle con [`desplegar-app-oracle.yml`](.github/workflows/desplegar-app-oracle.yml). Código en este repositorio, datos en la propia VM (Google Drive es una copia opcional) y respaldo descargable en `/respaldo`; no depende de Freebuff para seguir funcionando. Ver [docs/APP_EN_ORACLE.md](docs/APP_EN_ORACLE.md).
 
 ## Objetivo de primera instalación
 PWA accesible por HTTPS desde Chrome, chat con contexto, registro consultable en PostgreSQL y confirmación explícita de documentos y asociaciones ambiguas.

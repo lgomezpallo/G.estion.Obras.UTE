@@ -200,3 +200,55 @@ def test_health(app):
     assert estado == 200
     assert datos["ok"] is True
     assert datos["usuarios"] == 0
+
+
+def test_respaldo_descarga_y_restaura(app):
+    servidor, puerto = app
+    pedir(puerto, "POST", "/api/usuarios", {"nombre": "Ana", "pin": "1234"})
+    _, _, cabeceras = entrar(puerto, "Ana", "1234")
+    cookie = cabeceras["set-cookie"].split(";")[0]
+
+    base = {"obras": [{"id": "o1", "pto": "1101"}], "personal": [], "archivos": []}
+    pedir(puerto, "PUT", "/api/datos", {"db": base}, cookie=cookie)
+
+    estado, cuerpo, cabeceras = pedir(puerto, "GET", "/api/respaldo", cookie=cookie)
+    assert estado == 200
+    assert cabeceras["content-type"].startswith("application/json")
+    assert "attachment" in cabeceras["content-disposition"]
+    assert "gestion-obras-" in cabeceras["content-disposition"]
+    respaldo = cuerpo if isinstance(cuerpo, dict) else json.loads(cuerpo.decode("utf-8"))
+    assert respaldo["app"] == "gestion-obras"
+    assert respaldo["db"] == base
+
+    otra = {"obras": [], "personal": [{"id": "p1", "nombre": "Beto"}], "archivos": []}
+    estado, datos, _ = pedir(puerto, "POST", "/api/respaldo", {"db": otra}, cookie=cookie)
+    assert estado == 200
+    _, datos, _ = pedir(puerto, "GET", "/api/datos", cookie=cookie)
+    assert datos["db"] == otra
+    assert (servidor.config.datos / "base.json").exists()
+
+    estado, datos, _ = pedir(puerto, "POST", "/api/respaldo", {"cualquier": "cosa"}, cookie=cookie)
+    assert estado == 400
+    assert "base" in datos["error"]
+
+
+def test_respaldo_pide_sesion_y_solo_el_admin_importa(app):
+    _, puerto = app
+    assert pedir(puerto, "GET", "/api/respaldo")[0] == 401
+    assert pedir(puerto, "GET", "/respaldo")[0] == 401
+    assert pedir(puerto, "POST", "/api/respaldo", {"db": {"obras": []}})[0] == 401
+
+    pedir(puerto, "POST", "/api/usuarios", {"nombre": "Ana", "pin": "1234"})
+    _, _, cabeceras = entrar(puerto, "Ana", "1234")
+    admin = cabeceras["set-cookie"].split(";")[0]
+
+    estado, cuerpo, _ = pedir(puerto, "GET", "/respaldo", cookie=admin)
+    assert estado == 200
+    assert b"Respaldo de la base" in cuerpo
+
+    pedir(puerto, "POST", "/api/usuarios", {"nombre": "Beto", "pin": "5678"}, cookie=admin)
+    _, _, cabeceras = entrar(puerto, "Beto", "5678")
+    beto = cabeceras["set-cookie"].split(";")[0]
+    estado, datos, _ = pedir(puerto, "POST", "/api/respaldo", {"db": {"obras": []}}, cookie=beto)
+    assert estado == 403
+    assert "administrador" in datos["error"]

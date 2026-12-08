@@ -4,15 +4,17 @@
 Sirve la app (el mismo frontend que ya se usa) y su API, sin depender de ningún
 servicio externo de hosting:
 
-- ``GET/PUT /api/datos``      la base completa (un JSON), en Drive si está conectado.
-- ``POST /api/archivos``      adjuntos; a Drive si está conectado, si no a disco.
+- ``GET/PUT /api/datos``      la base completa (un JSON), guardada en esta máquina.
+- ``POST /api/archivos``      adjuntos, guardados en esta máquina.
+- ``GET/POST /api/respaldo``  copia de la base para descargar y volver a importar.
 - ``/api/usuarios``           altas, PIN y baja lógica (scrypt, sin texto plano).
 - ``/api/sesion``             cookie firmada con HMAC, HttpOnly.
 - ``/api/drive/*``            OAuth con Google y la carpeta «Gestión de Obras».
 
-Todo lo persistente vive en ``GO_DATOS`` (por defecto /var/lib/gestion-obras) y,
-si hay Drive conectado, la base y los adjuntos viven en Drive: la copia local es
-sólo el respaldo que se usa cuando Drive no responde.
+La base y los adjuntos viven en ``GO_DATOS`` (por defecto /var/lib/gestion-obras),
+en la máquina de Oracle: ésa es la fuente de verdad. Drive es opcional y sólo
+guarda una copia (se actualiza en cada guardado) y sirve para traer una base
+existente cuando la copia local todavía está vacía.
 
 Sólo biblioteca estándar: no necesita pip ni node en la VM.
 """
@@ -46,6 +48,71 @@ MAX_PIN = 8
 MIN_PIN = 4
 DIAS_SESION = 180
 SCOPES = "openid email https://www.googleapis.com/auth/drive"
+
+PAGINA_RESPALDO = """<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Respaldo · Gestión de Obras</title>
+<style>
+ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;padding:24px;background:#f6f7f9;color:#111}
+ main{max-width:640px;margin:0 auto}
+ h1{font-size:22px;margin:0 0 8px}
+ p{line-height:1.5}
+ .tarjeta{background:#fff;border:1px solid #d8dce3;border-radius:12px;padding:18px;margin:16px 0}
+ button{font:inherit;padding:12px 16px;border-radius:10px;border:1px solid #1f4e79;background:#1f4e79;color:#fff;width:100%}
+ button:disabled{opacity:.5}
+ input[type=file]{width:100%;margin:0 0 12px}
+ .nota{font-size:14px;color:#555}
+ #estado{min-height:1.4em;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Respaldo de la base</h1>
+<p class="nota">La base de Gestión de Obras está guardada en el servidor de Oracle.
+Esta copia es un archivo JSON que podés bajar y guardar donde quieras.</p>
+<div class="tarjeta">
+  <button id="bajar">Descargar copia</button>
+  <p class="nota">Se descarga como <code>gestion-obras-FECHA.json</code>.</p>
+</div>
+<div class="tarjeta">
+  <label for="archivo"><strong>Restaurar una copia</strong></label>
+  <input id="archivo" type="file" accept="application/json,.json">
+  <button id="subir" disabled>Importar y reemplazar la base actual</button>
+  <p class="nota">Reemplaza la base del servidor por la del archivo. No se puede deshacer.</p>
+</div>
+<p id="estado"></p>
+<p class="nota"><a href="/">Volver a la app</a></p>
+</main>
+<script>
+const estado = document.getElementById('estado');
+document.getElementById('bajar').onclick = () => { location.href = '/api/respaldo'; };
+const archivo = document.getElementById('archivo');
+const subir = document.getElementById('subir');
+archivo.onchange = () => { subir.disabled = !archivo.files.length; };
+subir.onclick = async () => {
+  subir.disabled = true;
+  estado.textContent = 'Importando...';
+  try {
+    const texto = await archivo.files[0].text();
+    const respuesta = await fetch('/api/respaldo', {
+      method: 'POST', headers: {'content-type': 'application/json'}, body: texto
+    });
+    const datos = await respuesta.json().catch(() => ({}));
+    if (!respuesta.ok) throw new Error(datos.error || 'No se pudo importar.');
+    estado.textContent = 'Listo: base restaurada (' + datos.actualizado + '). Abrí la app para verla.';
+  } catch (error) {
+    estado.textContent = 'Error: ' + error.message;
+  } finally {
+    subir.disabled = false;
+  }
+};
+</script>
+</body>
+</html>
+"""
 CARPETA_DRIVE = "Gestión de Obras"
 BASE_DRIVE = "base-gestion-obras.json"
 
@@ -709,6 +776,8 @@ class Manejador(BaseHTTPRequestHandler):
                         "base": bool(self.almacen.base_local()),
                     },
                 )
+            elif ruta == "/respaldo" and metodo in ("GET", "HEAD"):
+                self._respaldo_pagina(metodo)
             elif metodo in ("GET", "HEAD"):
                 self._estatico(ruta, metodo)
             else:
@@ -743,6 +812,11 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._datos_get()
             if metodo == "PUT":
                 return self._datos_put()
+        if ruta == "/api/respaldo":
+            if metodo == "GET":
+                return self._respaldo_get()
+            if metodo in ("POST", "PUT"):
+                return self._respaldo_post()
         if ruta == "/api/archivos":
             if metodo == "POST":
                 return self._archivos_post()
@@ -866,17 +940,16 @@ class Manejador(BaseHTTPRequestHandler):
     def _datos_get(self) -> None:
         if not self._exigir_sesion():
             return
-        base = None
-        if self.drive.conectado():
+        base = self.almacen.base_local()
+        if not base and self.drive.conectado():
             try:
                 base = self.drive.leer_base()
                 if base:
                     self.almacen.guardar_base_local(base["db"], base.get("actualizado"))
+                    self.log_message("Se trajo la base de Drive a la copia local.")
             except ErrorDrive as error:
                 self.log_message("Drive no respondió al leer la base: %s", error)
                 base = None
-        if not base:
-            base = self.almacen.base_local()
         if not base:
             self.send_response(204)
             self.send_header("Content-Length", "0")
@@ -898,6 +971,62 @@ class Manejador(BaseHTTPRequestHandler):
                 self.log_message("No se pudo guardar en Drive (queda la copia local): %s", error)
         self._json(200, {"actualizado": marca})
 
+    # --- respaldo -----------------------------------------------------------
+    def _respaldo_get(self) -> None:
+        if not self._exigir_sesion():
+            return
+        base = self.almacen.base_local() or {"db": {}, "actualizado": ""}
+        cuerpo = json.dumps(
+            {
+                "app": "gestion-obras",
+                "exportado": ahora_iso(),
+                "actualizado": base.get("actualizado", ""),
+                "db": base.get("db", {}),
+            },
+            ensure_ascii=False,
+            indent=2,
+        ).encode("utf-8")
+        archivo = "gestion-obras-" + time.strftime("%Y-%m-%d") + ".json"
+        self._bytes(
+            200,
+            cuerpo,
+            "application/json; charset=utf-8",
+            {"Content-Disposition": f'attachment; filename="{archivo}"', "Cache-Control": "no-store"},
+        )
+
+    def _respaldo_post(self) -> None:
+        usuario = self._exigir_sesion()
+        if not usuario:
+            return
+        if not usuario.get("admin"):
+            return self._error(403, "Sólo el administrador puede importar una copia.")
+        datos = self._json_cuerpo()
+        base = datos.get("db") if isinstance(datos, dict) else None
+        if base is None and isinstance(datos, dict) and "obras" in datos:
+            base = datos
+        if not isinstance(base, dict) or not base:
+            return self._error(400, "El archivo no parece una base de Gestión de Obras.")
+        marca = self.almacen.guardar_base_local(base)
+        en_drive = False
+        if self.drive.conectado():
+            try:
+                self.drive.guardar_base(base, marca)
+                en_drive = True
+            except ErrorDrive as error:
+                self.log_message("No se pudo copiar la importación a Drive: %s", error)
+        self.log_message("Base importada desde un respaldo.")
+        self._json(200, {"actualizado": marca, "drive": en_drive})
+
+    def _respaldo_pagina(self, metodo: str) -> None:
+        if not self._exigir_sesion():
+            return
+        cuerpo = PAGINA_RESPALDO.encode("utf-8")
+        self.send_response(200)
+        self._cabeceras("text/html; charset=utf-8", len(cuerpo), {"Cache-Control": "no-store"})
+        self.end_headers()
+        if metodo != "HEAD":
+            self.wfile.write(cuerpo)
+
     # --- archivos -----------------------------------------------------------
     def _archivos_post(self) -> None:
         usuario = self._exigir_sesion()
@@ -909,12 +1038,12 @@ class Manejador(BaseHTTPRequestHandler):
         datos = self._cuerpo(MAX_ARCHIVO)
         if not datos:
             return self._error(400, "El archivo llegó vacío.")
+        registro = self.almacen.guardar_archivo(datos, nombre, tipo, usuario.get("nombre", ""))
         if self.drive.conectado():
             try:
-                return self._json(200, self.drive.subir_adjunto(datos, nombre, tipo))
+                self.drive.subir_adjunto(datos, nombre, tipo)
             except ErrorDrive as error:
-                self.log_message("No se pudo subir a Drive, queda en disco: %s", error)
-        registro = self.almacen.guardar_archivo(datos, nombre, tipo, usuario.get("nombre", ""))
+                self.log_message("No se pudo dejar copia del adjunto en Drive: %s", error)
         url = f"{self.config.origen}/api/archivos/{registro['id']}" if self.config.origen else f"/api/archivos/{registro['id']}"
         self._json(200, {"id": registro["id"], "nombre": registro["nombre"], "url": url})
 

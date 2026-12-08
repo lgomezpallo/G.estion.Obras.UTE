@@ -1,17 +1,19 @@
 # La app de Gestión de Obras en Oracle
 
-Estado: **07/12/2026**. La app deja de depender de Freebuff Sites. A partir de
-acá el código vive en este repositorio, los datos viven en Google Drive y el
-proceso corre en la VM de Oracle.
+Estado: **08/12/2026**. La app deja de depender de Freebuff Sites. A partir de
+acá el código vive en este repositorio, los datos viven en la VM de Oracle y el
+proceso corre en esa misma máquina. Google Drive es opcional: sólo guarda una
+copia.
 
 ## Dónde queda cada cosa
 
 | Pieza | Dónde | Quién la administra |
 | --- | --- | --- |
 | Código (pantalla, servidor, pruebas) | este repositorio, carpeta `app/` | GitHub |
-| Datos de la app (obras, partes, personal) | Drive, carpeta «Gestión de Obras», archivo `base-gestion-obras.json` | tu cuenta de Google |
-| Adjuntos (PDF, fotos) | Drive, misma carpeta | tu cuenta de Google |
-| Copia de respaldo de la base y de los adjuntos | `/var/lib/gestion-obras` en la VM | systemd, sólo si Drive no responde |
+| Datos de la app (obras, partes, personal) | `/var/lib/gestion-obras/base.json` en la VM | nadie más: es la fuente de verdad |
+| Adjuntos (PDF, fotos) | `/var/lib/gestion-obras/archivos/` en la VM | nadie más |
+| Copia de la base | Drive (opcional), carpeta «Gestión de Obras», archivo `base-gestion-obras.json` | tu cuenta de Google |
+| Copia descargable | `/respaldo` en la app (JSON) | vos, cuando quieras |
 | Proceso, HTTPS, dominio | VM de Oracle (`gestion-obras.service` + Caddy) | los workflows de este repositorio |
 
 La app no necesita que Freebuff esté abierto ni que este chat exista: el
@@ -20,8 +22,8 @@ servidor escucha en la VM y Caddy le pone HTTPS con renovación automática.
 ## Qué corre en la VM
 
 - `/opt/gestion-obras/` código instalado (sólo lectura, dueño `root`).
-- `/var/lib/gestion-obras/` datos locales: usuarios con PIN, base de respaldo,
-  adjuntos que no pudieron subirse a Drive.
+- `/var/lib/gestion-obras/` los datos: usuarios con PIN, `base.json` (la base) y
+  `archivos/` (los adjuntos). Es la fuente de verdad de la app.
 - `/etc/gestion-obras/app.env` configuración (`0640`, root:obras).
 - Servicio `gestion-obras.service`, usuario de sistema `obras`, escucha en
   `127.0.0.1:8030` (nunca expuesto directo: sólo Caddy lo publica).
@@ -51,8 +53,9 @@ El workflow usa los mismos secretos que el resto de la operación de Oracle
 
 ## Google Drive
 
-Para que la base y los adjuntos vivan en Drive hacen falta credenciales OAuth
-del servidor, una sola vez:
+Drive es opcional. Si se conecta, la base se copia ahí en cada guardado (y los
+adjuntos también), pero la app siempre lee de su disco. Para conectarlo hacen
+falta credenciales OAuth del servidor, una sola vez:
 
 1. En Google Cloud, proyecto propio → APIs y servicios → habilitar **Google
    Drive API** → Credenciales → Crear ID de cliente OAuth de tipo **Aplicación
@@ -66,9 +69,25 @@ del servidor, una sola vez:
 4. Abrir la app → Configuración → Google Drive → **Conectar con Google** y
    autorizar con la cuenta dueña de los datos.
 
-Mientras Drive no esté conectado la app funciona igual, con la base en el disco
-de la VM. Al conectar Drive, la copia local sube y desde ahí la que manda es la
-de Drive.
+Mientras Drive no esté conectado la app funciona igual. Al conectar Drive, si la
+copia local ya tiene datos se sube a Drive; si la copia local está vacía y Drive
+tiene una base, se trae una sola vez y queda guardada en la VM. Si Drive deja de
+responder, la app sigue trabajando con su copia local.
+
+## Respaldo
+
+La app sirve una página propia de respaldo: **`https://<dominio>/respaldo`**
+(pide sesión). Ahí se puede:
+
+- **Descargar copia**: baja `gestion-obras-<fecha>.json`, un archivo con toda la
+  base, que se puede guardar donde quieras.
+- **Restaurar una copia**: reemplaza la base de la VM por la del archivo (sólo
+  el administrador).
+
+El mismo archivo se puede bajar sin la página con `GET /api/respaldo` y subir
+con `POST /api/respaldo` usando la cookie de sesión. Los adjuntos no entran en
+ese JSON: viven en `/var/lib/gestion-obras/archivos/` y conviene copiarlos
+aparte (por ejemplo con Drive conectado o con `scp`).
 
 ## Pasar los datos que hoy están en el sitio de Freebuff
 
@@ -82,8 +101,13 @@ de Drive.
    siguen funcionando.
 
 Si el sitio actual no tuviera credenciales de Google configuradas, ese paso va
-a avisar «Faltan las credenciales de Google»: en ese caso los datos no se pueden
-exportar solos desde el sitio y hay que volver a cargarlos en la app de la VM.
+a avisar «Faltan las credenciales de Google»: en ese caso los datos sólo existen
+en el navegador donde se usó el sitio. Para sacarlos hay que abrir el sitio en
+una computadora, entrar, abrir la consola del navegador y copiar el contenido de
+`localStorage.getItem("gestion-obras:v1")` (o la clave que muestre
+`Object.keys(localStorage)`) en un archivo JSON con la forma `{"db": …}`, y
+después importarlo en `/respaldo`. Sin consola no hay forma de extraerlos: el
+sitio no tiene botón de exportar.
 
 ## Usuarios
 
