@@ -14,6 +14,9 @@
 #   GOOGLE_CLIENT_ID     cliente OAuth de Google (para Drive). Vacío: se conserva
 #   GOOGLE_CLIENT_SECRET el que ya esté configurado en la VM.
 #
+# Las credenciales de Google sólo llegan a la VM cuando corre este despliegue:
+# después de cargar o cambiar esos secretos hay que volver a ejecutarlo.
+#
 # Nunca imprime la clave privada ni el secreto de Google.
 set -uo pipefail
 set +x
