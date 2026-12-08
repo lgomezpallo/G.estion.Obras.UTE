@@ -78,6 +78,12 @@ Esta copia es un archivo JSON que podés bajar y guardar donde quieras.</p>
   <p class="nota">Se descarga como <code>gestion-obras-FECHA.json</code>.</p>
 </div>
 <div class="tarjeta">
+  <strong>Traer la base que está en Drive</strong>
+  <p class="nota">Si la cuenta de Google conectada tiene una base en la carpeta
+  «Gestión de Obras», se copia acá y reemplaza la actual.</p>
+  <button id="desdeDrive">Traer de Drive</button>
+</div>
+<div class="tarjeta">
   <label for="archivo"><strong>Restaurar una copia</strong></label>
   <input id="archivo" type="file" accept="application/json,.json">
   <button id="subir" disabled>Importar y reemplazar la base actual</button>
@@ -92,6 +98,18 @@ document.getElementById('bajar').onclick = () => { location.href = '/api/respald
 const archivo = document.getElementById('archivo');
 const subir = document.getElementById('subir');
 archivo.onchange = () => { subir.disabled = !archivo.files.length; };
+document.getElementById('desdeDrive').onclick = async () => {
+  if (!confirm('¿Reemplazar la base actual por la que está en Drive?')) return;
+  estado.textContent = 'Trayendo de Drive...';
+  try {
+    const respuesta = await fetch('/api/respaldo/desde-drive', {method: 'POST'});
+    const datos = await respuesta.json().catch(() => ({}));
+    if (!respuesta.ok) throw new Error(datos.error || 'No se pudo traer de Drive.');
+    estado.textContent = 'Listo: base traída de Drive (' + datos.actualizado + '). Abrí la app para verla.';
+  } catch (error) {
+    estado.textContent = 'Error: ' + error.message;
+  }
+};
 subir.onclick = async () => {
   subir.disabled = true;
   estado.textContent = 'Importando...';
@@ -817,6 +835,9 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._respaldo_get()
             if metodo in ("POST", "PUT"):
                 return self._respaldo_post()
+        if ruta == "/api/respaldo/desde-drive":
+            if metodo == "POST":
+                return self._respaldo_desde_drive()
         if ruta == "/api/archivos":
             if metodo == "POST":
                 return self._archivos_post()
@@ -1016,6 +1037,22 @@ class Manejador(BaseHTTPRequestHandler):
                 self.log_message("No se pudo copiar la importación a Drive: %s", error)
         self.log_message("Base importada desde un respaldo.")
         self._json(200, {"actualizado": marca, "drive": en_drive})
+
+    def _respaldo_desde_drive(self) -> None:
+        usuario = self._exigir_sesion()
+        if not usuario:
+            return
+        if not usuario.get("admin"):
+            return self._error(403, "Sólo el administrador puede traer la copia de Drive.")
+        if not self.drive.conectado():
+            return self._error(400, "Drive no está conectado.")
+        base = self.drive.leer_base()
+        if not base:
+            return self._error(404, "No hay ninguna base en Drive para traer.")
+        marca = self.almacen.guardar_base_local(base["db"], base.get("actualizado"))
+        self.log_message("Base traída de Drive por pedido del administrador.")
+        obras = base["db"].get("obras") if isinstance(base["db"], dict) else None
+        self._json(200, {"actualizado": marca, "obras": len(obras) if isinstance(obras, list) else None})
 
     def _respaldo_pagina(self, metodo: str) -> None:
         if not self._exigir_sesion():

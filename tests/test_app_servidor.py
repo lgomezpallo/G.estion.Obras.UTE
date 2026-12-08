@@ -252,3 +252,10 @@ def test_respaldo_pide_sesion_y_solo_el_admin_importa(app):
     estado, datos, _ = pedir(puerto, "POST", "/api/respaldo", {"db": {"obras": []}}, cookie=beto)
     assert estado == 403
     assert "administrador" in datos["error"]
+
+    estado, datos, _ = pedir(puerto, "POST", "/api/respaldo/desde-drive", cookie=beto)
+    assert estado == 403
+    assert pedir(puerto, "POST", "/api/respaldo/desde-drive")[0] == 401
+    estado, datos, _ = pedir(puerto, "POST", "/api/respaldo/desde-drive", cookie=admin)
+    assert estado == 400
+    assert "Drive no está conectado" in datos["error"]

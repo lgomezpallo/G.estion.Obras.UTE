@@ -83,6 +83,8 @@ La app sirve una página propia de respaldo: **`https://<dominio>/respaldo`**
   base, que se puede guardar donde quieras.
 - **Restaurar una copia**: reemplaza la base de la VM por la del archivo (sólo
   el administrador).
+- **Traer de Drive**: reemplaza la base de la VM por la que esté en la carpeta
+  «Gestión de Obras» de la cuenta de Google conectada (sólo el administrador).
 
 El mismo archivo se puede bajar sin la página con `GET /api/respaldo` y subir
 con `POST /api/respaldo` usando la cookie de sesión. Los adjuntos no entran en
@@ -95,8 +97,10 @@ aparte (por ejemplo con Drive conectado o con `scp`).
    y abrir Configuración → Google Drive → **Conectar con Google**, y después
    **Probar**. Eso deja `base-gestion-obras.json` en la carpeta «Gestión de
    Obras» de esa cuenta.
-2. En la app de la VM, conectar Drive con **la misma cuenta de Google**. Al
-   abrir, la app toma ese archivo: no hay que volver a cargar nada.
+2. En la app de la VM, conectar Drive con **la misma cuenta de Google**
+   (Configuración → Google Drive → Conectar). Después abrir
+   `https://<dominio>/respaldo` y usar **Traer de Drive**: eso copia esa base a
+   la VM y desde ahí los datos quedan en Oracle.
 3. Los adjuntos subidos desde el sitio quedan con su enlace de Drive, así que
    siguen funcionando.
 
