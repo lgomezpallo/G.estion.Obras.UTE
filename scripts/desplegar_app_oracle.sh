@@ -184,7 +184,16 @@ for intento in \$(seq 1 20); do
   fi
   sleep 3
 done
-[ "\$ok" = "1" ] || echo "AVISO: https://\$DOMINIO todavía no responde (el certificado puede tardar unos minutos). La app quedó arriba en 127.0.0.1:\$PUERTO."
+if [ "\$ok" != "1" ]; then
+  echo "AVISO: https://\$DOMINIO todavía no responde (el certificado puede tardar unos minutos). La app quedó arriba en 127.0.0.1:\$PUERTO."
+  echo "== diagnóstico de Caddy =="
+  sudo_cmd systemctl is-active caddy || true
+  sudo_cmd caddy version || true
+  sudo_cmd journalctl -u caddy -n 60 --no-pager || true
+  for carpeta in /var/lib/caddy/.local/share/caddy /var/lib/caddy /root/.local/share/caddy; do
+    if sudo_cmd test -d "\$carpeta"; then echo "-- \$carpeta"; sudo_cmd ls -la "\$carpeta" || true; fi
+  done
+fi
 rm -f /tmp/gestion-obras-app.tgz /tmp/gestion-obras-app.env
 echo "APP_URL=https://\$DOMINIO"
 REMOTE
