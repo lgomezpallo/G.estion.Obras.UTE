@@ -43,6 +43,10 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 PUBLICO = AQUI / "public"
 
+# El lector de PDF usa un módulo .mjs; sin esto se sirve como binario y el
+# navegador no lo ejecuta como worker.
+mimetypes.add_type("text/javascript", ".mjs")
+
 MAX_DATOS = 64 * 1024 * 1024
 MAX_ARCHIVO = 30 * 1024 * 1024
 MAX_PIN = 8
