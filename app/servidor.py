@@ -28,6 +28,7 @@ import json
 import mimetypes
 import os
 import re
+import unicodedata
 import secrets
 import threading
 import time
@@ -192,6 +193,12 @@ def verificar_pin(pin: str, guardado: dict) -> bool:
     return hmac.compare_digest(derivada.hex(), guardado.get("hash", ""))
 
 
+def normalizar_nombre(texto: str) -> str:
+    """Nombre comparable: sin mayúsculas, sin tildes y con un solo espacio."""
+    limpio = " ".join(str(texto or "").split()).casefold()
+    return "".join(c for c in unicodedata.normalize("NFKD", limpio) if not unicodedata.combining(c))
+
+
 class Config:
     """Configuración tomada del entorno (systemd pasa /etc/gestion-obras/app.env)."""
 
@@ -250,9 +257,9 @@ class Almacen:
         escribir_json(self.usuarios_ruta, {"usuarios": usuarios})
 
     def buscar_usuario(self, nombre: str) -> dict | None:
-        buscado = " ".join(str(nombre or "").split()).casefold()
+        buscado = normalizar_nombre(nombre)
         for usuario in self.usuarios():
-            if " ".join(str(usuario.get("nombre", "")).split()).casefold() == buscado:
+            if normalizar_nombre(usuario.get("nombre")) == buscado:
                 return usuario
         return None
 
@@ -874,9 +881,18 @@ class Manejador(BaseHTTPRequestHandler):
         nombre = str(datos.get("nombre") or "").strip()
         pin = str(datos.get("pin") or "")
         usuario = self.almacen.buscar_usuario(nombre)
-        if not usuario or not usuario.get("activo", True) or not verificar_pin(pin, usuario.get("pin", {})):
+        if not usuario:
             self._anotar_intento()
-            return self._error(401, "Nombre o PIN incorrecto.")
+            return self._error(
+                401,
+                "Ese nombre no está dado de alta. Fijate si lleva tilde o pedíselo al administrador.",
+            )
+        if not usuario.get("activo", True):
+            self._anotar_intento()
+            return self._error(401, "Ese usuario está dado de baja. Pedile al administrador que lo active.")
+        if not verificar_pin(pin, usuario.get("pin", {})):
+            self._anotar_intento()
+            return self._error(401, "El PIN no es correcto.")
         self.server.intentos.pop(self.client_address[0], None)
         self.send_response(200)
         cuerpo = json.dumps({"usuario": self._publico(usuario)}, ensure_ascii=False).encode("utf-8")

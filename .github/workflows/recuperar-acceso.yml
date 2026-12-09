@@ -1,0 +1,61 @@
+name: Recuperar acceso
+
+# Cambia el PIN de un usuario de la app en la VM de Oracle, sin terminal.
+# Se ejecuta a mano desde la pestaña Actions: elegí "Recuperar acceso",
+# "Run workflow", escribí tu nombre y un PIN nuevo de 4 a 8 números.
+# Usa los mismos secretos del entorno `go-ute-oracle` que el despliegue.
+
+on:
+  workflow_dispatch:
+    inputs:
+      nombre:
+        description: "Nombre del usuario, como figura en la app"
+        required: true
+      pin:
+        description: "PIN nuevo (4 a 8 números)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  recuperar:
+    runs-on: ubuntu-latest
+    environment: go-ute-oracle
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Comprobar acceso SSH a Oracle
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: bash scripts/oracle_ssh_preflight.sh --connect
+
+      - name: Cambiar el PIN en la VM
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          NOMBRE_USUARIO: ${{ inputs.nombre }}
+          PIN_NUEVO: ${{ inputs.pin }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$PIN_NUEVO"
+          datos="$(python3 -c 'import json,os; print(json.dumps({"nombre": os.environ["NOMBRE_USUARIO"], "pin": os.environ["PIN_NUEVO"]}))')"
+          codificado="$(printf '%s' "$datos" | base64 -w0)"
+          script="$(base64 -w0 scripts/recuperar_acceso.py)"
+
+          bash scripts/oracle_ssh_exec.sh <<REMOTE
+          set -euo pipefail
+          printf '%s' '$codificado' | base64 -d > /tmp/go-acceso.json
+          printf '%s' '$script' | base64 -d > /tmp/recuperar_acceso.py
+          chmod 600 /tmp/go-acceso.json
+          sudo -n python3 /tmp/recuperar_acceso.py
+          rm -f /tmp/go-acceso.json /tmp/recuperar_acceso.py
+          REMOTE
