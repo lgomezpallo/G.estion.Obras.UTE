@@ -9,7 +9,7 @@
  * - El POST de /compartir (menú «Compartir» del teléfono) guarda el archivo y
  *   redirige a /?compartido=1; la app lo levanta desde src/lib/compartir.ts.
  */
-const VERSION = 'v27'
+const VERSION = 'v28'
 const SHELL = `gestion-obras-shell-${VERSION}`
 const ASSETS = `gestion-obras-assets-${VERSION}`
 /** Archivo compartido desde WhatsApp (misma clave en src/lib/compartir.ts). */
