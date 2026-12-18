@@ -273,11 +273,14 @@ class Almacen:
                 return usuario
         return None
 
-    def crear_usuario(self, nombre: str, pin: str, admin: bool) -> dict:
+    def crear_usuario(self, nombre: str, pin: str, admin: bool, pendiente: bool = False) -> dict:
         with self._candado:
             usuarios = self.usuarios()
             primero = not usuarios
-            if self.buscar_usuario(nombre):
+            existente = self.buscar_usuario(nombre)
+            if existente:
+                if existente.get("pendiente"):
+                    raise ValueError("Ya hay un pedido con ese nombre. Esperá a que el administrador lo acepte.")
                 raise ValueError("Ya hay un usuario con ese nombre.")
             usuario = {
                 "id": uuid.uuid4().hex[:12],
@@ -285,6 +288,7 @@ class Almacen:
                 "pin": hash_pin(pin),
                 "admin": True if primero else bool(admin),
                 "activo": True,
+                "pendiente": False if primero else bool(pendiente),
                 "creado": ahora_iso(),
             }
             usuarios.append(usuario)
@@ -301,6 +305,8 @@ class Almacen:
                     usuario["pin"] = hash_pin(cambios["pin"])
                 if "activo" in cambios:
                     usuario["activo"] = bool(cambios["activo"])
+                if "pendiente" in cambios:
+                    usuario["pendiente"] = bool(cambios["pendiente"])
                 if "admin" in cambios:
                     usuario["admin"] = bool(cambios["admin"])
                 self.guardar_usuarios(usuarios)
@@ -757,6 +763,7 @@ class Manejador(BaseHTTPRequestHandler):
             "nombre": usuario.get("nombre", ""),
             "admin": bool(usuario.get("admin")),
             "activo": bool(usuario.get("activo", True)),
+            "pendiente": bool(usuario.get("pendiente")),
         }
 
     def _demasiados_intentos(self) -> bool:
@@ -834,6 +841,10 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._usuarios_get()
             if metodo == "POST":
                 return self._usuarios_post()
+        if ruta == "/api/usuarios/solicitud":
+            if metodo == "POST":
+                return self._usuarios_solicitud()
+            return self._error(405, "Método no permitido.")
         if ruta.startswith("/api/usuarios/"):
             return self._usuarios_patch(metodo, ruta.rsplit("/", 1)[-1])
         if ruta == "/api/datos":
@@ -875,6 +886,11 @@ class Manejador(BaseHTTPRequestHandler):
             {
                 "usuario": self._publico(usuario) if usuario else None,
                 "hayUsuarios": bool(self.almacen.usuarios()),
+                "usuarios": [
+                    {"id": u.get("id", ""), "nombre": u.get("nombre", "")}
+                    for u in self.almacen.usuarios()
+                    if u.get("activo", True) and not u.get("pendiente")
+                ],
             },
         )
 
@@ -891,6 +907,8 @@ class Manejador(BaseHTTPRequestHandler):
                 401,
                 "Ese nombre no está dado de alta. Fijate si lleva tilde o pedíselo al administrador.",
             )
+        if usuario.get("pendiente"):
+            return self._error(403, "Tu usuario está pendiente de que el administrador lo acepte.")
         if not usuario.get("activo", True):
             self._anotar_intento()
             return self._error(401, "Ese usuario está dado de baja. Pedile al administrador que lo active.")
@@ -949,6 +967,23 @@ class Manejador(BaseHTTPRequestHandler):
             return self._error(409, str(error))
         self._json(200, {"usuario": self._publico(nuevo)})
 
+    def _usuarios_solicitud(self) -> None:
+        if self._demasiados_intentos():
+            return self._error(429, "Demasiados intentos. Esperá unos minutos.")
+        datos = self._json_cuerpo(4096)
+        nombre = " ".join(str(datos.get("nombre") or "").split())
+        pin = str(datos.get("pin") or "")
+        if len(nombre) < 3:
+            return self._error(400, "Poné tu nombre y apellido.")
+        if not re.fullmatch(r"\d{%d,%d}" % (MIN_PIN, MAX_PIN), pin):
+            return self._error(400, f"El PIN tiene que tener entre {MIN_PIN} y {MAX_PIN} números.")
+        self._anotar_intento()
+        try:
+            self.almacen.crear_usuario(nombre, pin, False, pendiente=True)
+        except ValueError as error:
+            return self._error(409, str(error))
+        self._json(200, {"ok": True, "mensaje": "Pedido enviado. El administrador tiene que aceptarte."})
+
     def _usuarios_patch(self, metodo: str, identificador: str) -> None:
         usuario_sesion = self._exigir_sesion()
         if not usuario_sesion:
@@ -973,6 +1008,10 @@ class Manejador(BaseHTTPRequestHandler):
             if identificador == usuario_sesion["id"] and not datos.get("activo"):
                 return self._error(400, "No podés darte de baja a vos mismo.")
             cambios["activo"] = bool(datos.get("activo"))
+        if "pendiente" in datos:
+            if not usuario_sesion.get("admin"):
+                return self._error(403, "Sólo el administrador puede aceptar usuarios.")
+            cambios["pendiente"] = bool(datos["pendiente"])
         if not cambios:
             return self._error(400, "No hay cambios para aplicar.")
         self._json(200, {"usuario": self._publico(self.almacen.actualizar_usuario(identificador, cambios))})
