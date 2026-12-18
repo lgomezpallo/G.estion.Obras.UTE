@@ -203,6 +203,14 @@ def normalizar_nombre(texto: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", limpio) if not unicodedata.combining(c))
 
 
+def normalizar_email(texto: str) -> str:
+    return str(texto or "").strip().lower()
+
+
+def email_valido(texto: str) -> bool:
+    return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", texto))
+
+
 class Config:
     """Configuración tomada del entorno (systemd pasa /etc/gestion-obras/app.env)."""
 
@@ -273,7 +281,7 @@ class Almacen:
                 return usuario
         return None
 
-    def crear_usuario(self, nombre: str, pin: str, admin: bool, pendiente: bool = False) -> dict:
+    def crear_usuario(self, nombre: str, pin: str, admin: bool, pendiente: bool = False, email: str = "") -> dict:
         with self._candado:
             usuarios = self.usuarios()
             primero = not usuarios
@@ -289,6 +297,7 @@ class Almacen:
                 "admin": True if primero else bool(admin),
                 "activo": True,
                 "pendiente": False if primero else bool(pendiente),
+                "email": normalizar_email(email),
                 "creado": ahora_iso(),
             }
             usuarios.append(usuario)
@@ -307,6 +316,8 @@ class Almacen:
                     usuario["activo"] = bool(cambios["activo"])
                 if "pendiente" in cambios:
                     usuario["pendiente"] = bool(cambios["pendiente"])
+                if "email" in cambios:
+                    usuario["email"] = normalizar_email(cambios["email"])
                 if "admin" in cambios:
                     usuario["admin"] = bool(cambios["admin"])
                 self.guardar_usuarios(usuarios)
@@ -764,6 +775,7 @@ class Manejador(BaseHTTPRequestHandler):
             "admin": bool(usuario.get("admin")),
             "activo": bool(usuario.get("activo", True)),
             "pendiente": bool(usuario.get("pendiente")),
+            "email": usuario.get("email", ""),
         }
 
     def _demasiados_intentos(self) -> bool:
@@ -957,12 +969,15 @@ class Manejador(BaseHTTPRequestHandler):
         datos = self._json_cuerpo(4096)
         nombre = " ".join(str(datos.get("nombre") or "").split())
         pin = str(datos.get("pin") or "")
+        email = normalizar_email(datos.get("email") or "")
         if not nombre:
             return self._error(400, "Falta el nombre.")
+        if email and not email_valido(email):
+            return self._error(400, "Revisá el Gmail: tiene que ser algo@algo.com.")
         if not re.fullmatch(r"\d{%d,%d}" % (MIN_PIN, MAX_PIN), pin):
             return self._error(400, f"El PIN tiene que tener entre {MIN_PIN} y {MAX_PIN} números.")
         try:
-            nuevo = self.almacen.crear_usuario(nombre, pin, bool(datos.get("admin")))
+            nuevo = self.almacen.crear_usuario(nombre, pin, bool(datos.get("admin")), email=email)
         except ValueError as error:
             return self._error(409, str(error))
         self._json(200, {"usuario": self._publico(nuevo)})
@@ -973,13 +988,16 @@ class Manejador(BaseHTTPRequestHandler):
         datos = self._json_cuerpo(4096)
         nombre = " ".join(str(datos.get("nombre") or "").split())
         pin = str(datos.get("pin") or "")
+        email = normalizar_email(datos.get("email") or "")
         if len(nombre) < 3:
             return self._error(400, "Poné tu nombre y apellido.")
+        if email and not email_valido(email):
+            return self._error(400, "Revisá el Gmail: tiene que ser algo@algo.com.")
         if not re.fullmatch(r"\d{%d,%d}" % (MIN_PIN, MAX_PIN), pin):
             return self._error(400, f"El PIN tiene que tener entre {MIN_PIN} y {MAX_PIN} números.")
         self._anotar_intento()
         try:
-            self.almacen.crear_usuario(nombre, pin, False, pendiente=True)
+            self.almacen.crear_usuario(nombre, pin, False, pendiente=True, email=email)
         except ValueError as error:
             return self._error(409, str(error))
         self._json(200, {"ok": True, "mensaje": "Pedido enviado. El administrador tiene que aceptarte."})
@@ -1012,6 +1030,13 @@ class Manejador(BaseHTTPRequestHandler):
             if not usuario_sesion.get("admin"):
                 return self._error(403, "Sólo el administrador puede aceptar usuarios.")
             cambios["pendiente"] = bool(datos["pendiente"])
+        if "email" in datos:
+            email = normalizar_email(datos.get("email") or "")
+            if email and not email_valido(email):
+                return self._error(400, "Revisá el Gmail: tiene que ser algo@algo.com.")
+            if identificador != usuario_sesion["id"] and not usuario_sesion.get("admin"):
+                return self._error(403, "Sólo el administrador puede cambiar el Gmail de otra persona.")
+            cambios["email"] = email
         if not cambios:
             return self._error(400, "No hay cambios para aplicar.")
         self._json(200, {"usuario": self._publico(self.almacen.actualizar_usuario(identificador, cambios))})
